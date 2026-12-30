@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="pt-BR"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Guia Floripa: praias e trilhas</title>
+<meta name="description" content="Guia pessoal de praias e trilhas de Florianópolis, com mapa, previsão e registro de visitas.">
+<meta name="theme-color" content="#0b5c86"><meta name="apple-mobile-web-app-title" content="Guia Floripa">
+<link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icones/icone-192.png"><link rel="apple-touch-icon" href="icones/icone-192.png">
+<link rel="stylesheet" href="vendor/leaflet.css"><link rel="stylesheet" href="style.css"></head>
+<body>
+<header><h1>Guia Floripa</h1><span id="sinc" role="status"></span><button id="conta" class="claro">Entrar</button></header>
+<div id="filtros">
+  <input id="busca" type="search" placeholder="Buscar praia ou trilha" aria-label="Buscar praia ou trilha">
+  <select id="fRegiao" aria-label="Região"><option value="">Todas as regiões</option><option>Norte</option><option>Leste</option><option>Sul</option><option>Continente</option></select>
+  <select id="fTipo" aria-label="Tipo"><option value="">Praias e trilhas</option><option value="praia">Só praias</option><option value="trilha">Só trilhas</option></select>
+  <select id="fStatus" aria-label="Status"><option value="">Qualquer status</option><option value="quero">Quero ir</option><option value="fui">Já fui</option><option value="nada">Sem marcação</option></select>
+</div>
+<main>
+  <section id="v-mapa"><div id="mapa"></div><div id="legenda"><span><i class="pino praia"></i>Praia</span><span><i class="pino trilha"></i>Trilha</span><span><i class="pino quero"></i>Quero ir</span><span><i class="pino fui"></i>Já fui</span></div></section>
+  <section id="v-lista" class="pag" hidden></section>
+  <section id="v-melhores" class="pag" hidden></section>
+  <section id="v-comecar" class="pag" hidden></section>
+  <section id="v-dados" class="pag" hidden></section>
+</main>
+<nav aria-label="Seções"><button data-v="mapa">Mapa</button><button data-v="lista">Lista</button><button data-v="melhores">Melhores</button><button data-v="comecar">Começar</button><button data-v="dados">Meus dados</button></nav>
+<aside id="ficha" hidden role="dialog" aria-labelledby="fNome" tabindex="-1"></aside>
+<div id="aviso" role="alert" hidden></div>
+<script src="vendor/leaflet.js"></script><script type="module" src="app.js"></script>
+</body></html>
