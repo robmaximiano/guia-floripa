@@ -2,8 +2,9 @@
 
 Guia pessoal de praias e trilhas de Florianópolis. Site estático, sem etapa de build.
 
-- `dados.js`: praias, trilhas e fontes
-- `clima.js`: previsão do Open-Meteo e semáforo
+- `dados.js`: fichas e fontes
+- `geo.js`: contornos das praias e traçados das trilhas, © colaboradores do OpenStreetMap (ODbL)
+- `clima.js`: previsão do Open-Meteo, semáforo e melhor janela
 - `nuvem.js` e `config.js`: login Google e Firestore
 - `firestore.rules`: regras que devem estar publicadas no Firebase
 

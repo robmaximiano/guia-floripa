@@ -1,173 +1,266 @@
 import { PONTOS, FONTES, COMECAR, PET_PADRAO, PESQUISA } from './dados.js';
+import { GEO } from './geo.js';
 import * as nuvem from './nuvem.js';
 import * as clima from './clima.js';
-const $ = s => document.querySelector(s), porId = Object.fromEntries(PONTOS.map(p => [p.id, p]));
+const $ = s => document.querySelector(s), corpo = $('#corpo'), porId = Object.fromEntries(PONTOS.map(p => [p.id, p]));
 const esc = t => String(t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const CRIT = [['paisagem', 'Paisagem'], ['mar', 'Mar'], ['lotacao', 'Lotação'], ['dificuldade', 'Dificuldade real'], ['custo', 'Custo-benefício']];
-const SINAL = { bom: 'Bom para ir', atencao: 'Atenção', evite: 'Evite' }, STATUS = { quero: 'Quero ir', fui: 'Já fui' };
-const est = { vista: 'mapa', user: null, meus: {}, carregado: false, aberta: null, dia: 0, tipoM: 'praia', zerar: false };
+const SINAL = { bom: 'Bom', atencao: 'Atenção', evite: 'Evite' }, STATUS = { quero: 'Quero ir', fui: 'Já fui' };
+const CENTRO = { Norte: [-27.45, -48.45], Centro: [-27.59, -48.52], Leste: [-27.58, -48.44], Sul: [-27.74, -48.52], Continente: [-27.6, -48.59] };
+const est = { vista: 'explorar', aberta: null, user: null, meus: {}, tipo: '', status: '', regiao: '', extras: false, dia: 0, hora: 10, diaM: 0, tipoM: 'praia', cores: null, zerar: false, previsao: null };
 const num = (x, c = 0) => x == null || !isFinite(x) ? 'sem dado' : x.toLocaleString('pt-BR', { maximumFractionDigits: c, minimumFractionDigits: c });
-let tAviso; const avisar = m => { const a = $('#aviso'); a.textContent = m; a.hidden = false; clearTimeout(tAviso); tAviso = setTimeout(() => a.hidden = true, 5000); };
-const normal = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+const normal = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase(), largo = () => innerWidth >= 860;
+const tarde = () => clima.horaAgora() >= 17; est.diaM = tarde() ? 1 : 0; // no fim do dia, já mostra amanhã
+let tAviso; const avisar = m => { const a = $('#aviso'); a.textContent = m; a.hidden = false; clearTimeout(tAviso); tAviso = setTimeout(() => { a.hidden = true; }, 5000); };
+const quando = t => new Date(t).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
 
-// Mapa
-const mapa = L.map('mapa', { zoomControl: false }).setView([-27.61, -48.49], 10);
-L.control.zoom({ position: 'topright' }).addTo(mapa);
+// Mapa: cada praia é uma faixa tocável e cada trilha é um caminho tocável
+const mapa = L.map('mapa', { zoomControl: false, zoomSnap: 0.5 }).setView([-27.61, -48.48], 10.5);
+if (largo()) L.control.zoom({ position: 'topright' }).addTo(mapa);
 L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' }).addTo(mapa);
-new ResizeObserver(() => mapa.invalidateSize()).observe($('#mapa'));
-const pinos = {};
-const pos = p => { const m = est.meus[p.id]?.pos; return m ? [m.lat, m.lon] : p.lat == null ? null : [p.lat, p.lon]; };
-const pinoHtml = p => `<i class="pino ${p.tipo} ${est.meus[p.id]?.status ?? ''} ${p.fechada ? 'fechada' : ''}"><b>${p.fechada ? '×' : est.meus[p.id]?.status === 'fui' ? '✓' : ''}</b></i>`;
-function visiveis() {
-  const b = normal($('#busca').value.trim()), r = $('#fRegiao').value, t = $('#fTipo').value, s = $('#fStatus').value;
-  return PONTOS.filter(p => (!b || normal(p.nome).includes(b)) && (!r || p.regiao === r) && (!t || p.tipo === t) && (!s || (est.meus[p.id]?.status || 'nada') === s));
+const cor = n => `var(--${n})`, formas = {}, rotulos = L.layerGroup().addTo(mapa), pontas = L.layerGroup().addTo(mapa);
+const limites = id => L.latLngBounds(GEO[id].c.flat());
+const meio = id => { const c = GEO[id].c.reduce((a, b) => b.length > a.length ? b : a); if (GEO[id].k === 'l') return c[c.length >> 1]; const m = limites(id).getCenter(); return c.reduce((a, b) => (b[0] - m.lat) ** 2 + (b[1] - m.lng) ** 2 < (a[0] - m.lat) ** 2 + (a[1] - m.lng) ** 2 ? b : a); };
+const centro = p => GEO[p.id] ? meio(p.id) : est.meus[p.id]?.pos ? [est.meus[p.id].pos.lat, est.meus[p.id].pos.lon] : p.lat != null ? [p.lat, p.lon] : CENTRO[p.regiao];
+function criar(p) {
+  const g = GEO[p.id]; if (!g) return;
+  const mk = o => g.k === 'p' ? L.polygon(g.c, o) : L.polyline(g.c, o);
+  const base = mk({ interactive: false, lineCap: 'round', lineJoin: 'round' }), topo = mk({ interactive: false, lineCap: 'round', lineJoin: 'round' }), toque = mk({ weight: 26, opacity: 0, fillOpacity: 0, lineCap: 'round' });
+  toque.on('click', e => { L.DomEvent.stop(e); abrir(p.id); }).on('mouseover', () => realce(p.id)).on('mouseout', () => realce(null));
+  formas[p.id] = { base, topo, toque, grupo: L.layerGroup([base, topo, toque]) };
 }
-function desenharPinos() {
-  const v = new Set(visiveis().map(p => p.id));
+PONTOS.forEach(criar);
+// Lugares sem contorno: quando a pessoa guarda o local pelo GPS, viram um ponto no mapa (eu: 1)
+function meusLocais() {
   for (const p of PONTOS) {
-    const c = pos(p); if (!c) continue;
-    const icone = L.divIcon({ className: 'alvo', html: pinoHtml(p), iconSize: [40, 40] });
-    if (!pinos[p.id]) pinos[p.id] = L.marker(c, { icon: icone, title: p.nome, alt: `${p.nome}, ${p.tipo}` }).on('click', () => abrir(p.id));
-    else pinos[p.id].setLatLng(c).setIcon(icone);
-    v.has(p.id) ? pinos[p.id].addTo(mapa) : pinos[p.id].remove();
+    const pos = est.meus[p.id]?.pos, g = GEO[p.id]; if (g && !g.eu) continue;
+    if (g && (!pos || g.c[0][0][0] !== pos.lat || g.c[0][0][1] !== pos.lon)) { formas[p.id].grupo.remove(); delete formas[p.id]; delete GEO[p.id]; }
+    if (pos && !GEO[p.id]) { GEO[p.id] = { k: 'l', eu: 1, c: [[[pos.lat, pos.lon], [pos.lat + 1e-5, pos.lon]]] }; criar(p); }
   }
 }
-const itemHtml = (p, sub, fim = '') => `<button class="item" data-abrir="${p.id}">${pinoHtml(p)}<span><strong>${esc(p.nome)}</strong><small>${esc(sub)}</small></span>${fim}</button>`;
-function sub(p) { return [p.regiao, p.fechada ? 'fechada' : p.tipo === 'trilha' ? [p.dif, p.dist, p.dur].filter(Boolean).join(', ') || 'dados a confirmar' : p.mar || 'dados a confirmar', p.lat == null ? 'sem local confirmado no mapa' : ''].filter(Boolean).join(' · '); }
+let passando = null; const realce = id => { if (!matchMedia('(hover:hover)').matches || passando === id) return; const a = passando; passando = id; [a, id].forEach(x => x && formas[x] && estilo(porId[x])); };
+function visiveis() {
+  const b = normal($('#busca').value.trim());
+  return PONTOS.filter(p => p.id === est.aberta || ((!b || normal(p.nome).includes(b)) && (!est.tipo || p.tipo === est.tipo) && (!est.regiao || p.regiao === est.regiao) && (!est.status || est.meus[p.id]?.status === est.status) && (!p.osm || est.extras || b || est.meus[p.id]?.status)));
+}
+function estilo(p) {
+  const f = formas[p.id], z = mapa.getZoom(), sel = est.aberta === p.id, h = passando === p.id, apaga = est.aberta && !sel && !h, s = est.meus[p.id]?.status;
+  const c = est.cores && !est.aberta ? cor(est.cores[p.id] ?? 'cinza') : cor(s || p.tipo), w = (GEO[p.id].eu ? 15 : p.tipo === 'praia' ? (z < 12 ? 6 : z < 14 ? 5 : 3) : z < 12 ? 2.5 : 4) + (sel ? 3 : h ? 2 : 0), op = apaga ? 0.35 : p.osm ? 0.75 : 1;
+  f.base.setStyle({ color: cor('carta'), weight: w + (sel ? 6 : 3), opacity: op * 0.9, fill: false });
+  f.topo.setStyle({ color: c, weight: w, opacity: op, fillColor: c, fillOpacity: p.tipo === 'praia' ? op * 0.45 : 0, dashArray: p.fechada ? '2 8' : p.tipo === 'trilha' && p.osm ? '6 7' : GEO[p.id].a && z >= 13 ? '12 9' : null });
+  if (sel) { f.base.bringToFront(); f.topo.bringToFront(); f.toque.bringToFront(); }
+}
+function desenhar() {
+  meusLocais();
+  const v = new Set(visiveis().map(p => p.id));
+  for (const id in formas) { if (v.has(id)) { formas[id].grupo.addTo(mapa); estilo(porId[id]); } else formas[id].grupo.remove(); }
+  rotular();
+}
+function rotular() {
+  rotulos.clearLayers(); const z = mapa.getZoom(), b = mapa.getBounds(), postos = [], ordem = Object.fromEntries(COMECAR.map(([id], i) => [id, i])); if (z < 10.5) return;
+  const peso = p => (p.id === est.aberta ? -9 : 0) + (ordem[p.id] != null ? 0 : p.osm ? 4 : p.tipo === 'trilha' ? 2 : 1);
+  for (const p of visiveis().filter(p => GEO[p.id] && (p.tipo === 'praia' ? !p.osm || z >= 12.5 : z >= (p.osm ? 14 : 13)) && !(p.id === est.aberta && p.tipo === 'trilha' && !GEO[p.id].eu)).sort((a, c) => peso(a) - peso(c))) {
+    const m = meio(p.id); if (!b.contains(m)) continue; const q = mapa.latLngToContainerPoint(m), nome = p.nome.replace(/ \(.*/, '').replace(/^Praia (do|da|de|dos) /, ''), w = nome.length * 7.4 + 14, r = [q.x + 9, q.y - 9, q.x + 9 + w, q.y + 9];
+    if (postos.some(o => r[0] < o[2] && r[2] > o[0] && r[1] < o[3] && r[3] > o[1])) continue; postos.push(r);
+    L.marker(m, { keyboard: false, icon: L.divIcon({ className: 'rot ' + p.tipo, html: esc(nome), iconAnchor: [-9, 8] }) }).on('click', () => abrir(p.id)).addTo(rotulos);
+  }
+}
+mapa.on('zoomend', () => { for (const id in formas) if (mapa.hasLayer(formas[id].grupo)) estilo(porId[id]); }).on('moveend', () => { rotular(); if (est.vista === 'explorar' && !est.aberta) { clearTimeout(mapa._t); mapa._t = setTimeout(explorar, 150); } }).on('click', () => est.aberta && fechar());
+const folga = () => largo() ? { paddingTopLeft: [460, 130], paddingBottomRight: [60, 50] } : { paddingTopLeft: [36, 150], paddingBottomRight: [36, Math.min($('#painel').offsetHeight, innerHeight * 0.5) + 24] };
+const tudo = () => PONTOS.filter(p => GEO[p.id]).reduce((b, p) => b.extend(limites(p.id)), L.latLngBounds([]));
+const enquadrar = b => mapa.flyToBounds(b, { ...folga(), maxZoom: 16, duration: matchMedia('(prefers-reduced-motion:reduce)').matches ? 0 : 0.7 });
+function marcarPontas(p) {
+  pontas.clearLayers(); const g = p && GEO[p.id]; if (!g || g.eu || p.tipo !== 'trilha') return; const c = g.c[0], [a, z] = nomesPontas(g);
+  [[c[0], a, ''], [c.at(-1), z, 'fim']].forEach(([ll, t, k]) => { L.marker(ll, { interactive: false, icon: L.divIcon({ className: '', html: `<div class="bola ${k}"></div>`, iconSize: [16, 16] }) }).addTo(pontas); L.marker(ll, { interactive: false, icon: L.divIcon({ className: 'ponta', html: `<b>${t}</b>`, iconAnchor: [0, 0] }) }).addTo(pontas); });
+}
+const nomesPontas = g => g.s === 0 ? ['Ponta A', 'Ponta B'] : ['Início', 'Fim'];
 
-function lista() {
-  const v = visiveis(), n = t => v.filter(p => p.tipo === t).length;
-  $('#v-lista').innerHTML = `<p class="leve">${n('praia')} praias e ${n('trilha')} trilhas com esses filtros</p>` + (v.map(p => { const s = est.meus[p.id]?.status; return itemHtml(p, sub(p), s ? `<span class="tag ${s}">${STATUS[s]}</span>` : ''); }).join('') || '<p>Nada encontrado. Tire algum filtro.</p>');
+// Painel arrastável no celular
+const ALT = () => [118, Math.round(innerHeight * 0.46), innerHeight - 74]; let nivel = 1;
+const altura = n => { nivel = n; $('#painel').style.setProperty('--h', ALT()[n] + 'px'); };
+{ let y0 = null, h0, mexeu; const p = $('#painel');
+  for (const el of [$('#puxador'), $('nav')]) {
+    el.addEventListener('pointerdown', e => { if (largo()) return; y0 = e.clientY; h0 = p.offsetHeight; mexeu = false; });
+    el.addEventListener('pointermove', e => { if (y0 == null) return; if (!mexeu && Math.abs(e.clientY - y0) < 8) return; if (!mexeu) { mexeu = true; el.setPointerCapture(e.pointerId); p.classList.add('arrasta'); } p.style.setProperty('--h', Math.max(90, Math.min(innerHeight - 60, h0 + y0 - e.clientY)) + 'px'); });
+    for (const t of ['pointerup', 'pointercancel']) el.addEventListener(t, () => { if (y0 != null && mexeu) { p.classList.remove('arrasta'); const h = p.offsetHeight; altura(ALT().map((a, i) => [Math.abs(a - h), i]).sort((a, b) => a[0] - b[0])[0][1]); } y0 = null; });
+  }
+  $('#puxador').addEventListener('click', () => { if (!mexeu) altura(nivel === 2 ? 0 : nivel + 1); mexeu = false; });
+}
+addEventListener('resize', () => altura(nivel));
+
+// Listas
+function mini(p) {
+  const g = GEO[p.id], cls = `mini ${p.tipo} ${est.meus[p.id]?.status ?? ''}`; if (!g) return `<svg class="${cls}" viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="9" fill="none" stroke="currentColor" stroke-width="2.5" stroke-dasharray="3 4"/></svg>`;
+  const b = limites(p.id), k = Math.cos(27.6 * Math.PI / 180), w = (b.getEast() - b.getWest()) * k, h = b.getNorth() - b.getSouth(), s = 28 / Math.max(w, h, 1e-6);
+  const d = g.c.map(c => 'M' + c.filter((_, i) => c.length < 60 || i % Math.ceil(c.length / 60) === 0 || i === c.length - 1).map(([a, o]) => `${(16 + ((o - b.getWest()) * k - w / 2) * s).toFixed(1)} ${(16 + (b.getNorth() - a - h / 2) * s).toFixed(1)}`).join('L')).join('');
+  return `<svg class="${cls}" viewBox="0 0 32 32" aria-hidden="true"><path d="${d}" fill="${g.k === 'p' ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+}
+const dist = p => p.dist ?? (GEO[p.id]?.km ? `${num(GEO[p.id].km, GEO[p.id].km < 1 ? 2 : 1)} km` : null);
+const resumo = p => [p.regiao, p.fechada ? 'fechada' : p.tipo === 'trilha' ? [p.dif, dist(p), p.dur].filter(Boolean).join(', ') : p.mar ?? p.perfil?.join(', '), GEO[p.id] ? '' : 'sem local confirmado'].filter(Boolean).join(' · ');
+const item = (p, sub, fim) => `<button class="item" data-abrir="${p.id}">${mini(p)}<span><strong>${esc(p.nome)}</strong><small>${esc(sub ?? resumo(p))}</small></span>${fim ?? (est.meus[p.id]?.status ? `<b class="tag ${est.meus[p.id].status}">${STATUS[est.meus[p.id].status]}</b>` : '')}</button>`;
+function chips() {
+  const b = (k, v, t) => `<button data-chip="${k}" data-val="${v}" aria-pressed="${String(est[k]) === v}">${t}</button>`;
+  $('#chips').innerHTML = b('tipo', 'praia', 'Praias') + b('tipo', 'trilha', 'Trilhas') + b('status', 'quero', 'Quero ir') + b('status', 'fui', 'Já fui') + b('extras', 'true', 'Mostrar mais lugares') + `<select id="fRegiao" aria-label="Região"><option value="">Toda a cidade</option>${Object.keys(CENTRO).map(r => `<option ${est.regiao === r ? 'selected' : ''}>${r}</option>`).join('')}</select>`;
+}
+function explorar() {
+  const v = visiveis(), b = mapa.getBounds(), dentro = v.filter(p => GEO[p.id] && b.intersects(limites(p.id))), fora = v.filter(p => GEO[p.id] && !dentro.includes(p)), sem = v.filter(p => !GEO[p.id]), y = corpo.scrollTop;
+  const sec = (t, l) => l.length ? `<h3>${t} (${l.length})</h3>${l.map(p => item(p)).join('')}` : '';
+  corpo.innerHTML = (v.length ? '' : '<p>Nada encontrado. Tire algum filtro.</p>') + sec('Nesta área do mapa', dentro) + sec('Fora da área', fora) + sec('Sem local confirmado no mapa', sem); corpo.scrollTop = y;
+}
+const AVISO = '<p class="leve">O semáforo é uma estimativa automática. No mar, vale a bandeira dos guarda-vidas. Previsão: <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a>. Água: <a href="https://balneabilidade.ima.sc.gov.br/" target="_blank" rel="noopener">IMA</a>.</p>';
+async function melhores(forcar) {
+  const p = (k, v, t) => `<button data-m="${k}" data-val="${v}" aria-pressed="${String(est[k]) === v}">${t}</button>`;
+  const topo = `<h2>Melhores para ${est.diaM ? 'amanhã' : 'hoje'}</h2><div class="linha">${p('diaM', '0', 'Hoje') + p('diaM', '1', 'Amanhã') + p('tipoM', 'praia', 'Praias') + p('tipoM', 'trilha', 'Trilhas')}</div>`;
+  corpo.innerHTML = topo + '<p>Buscando a previsão...</p>';
+  try {
+    const todos = PONTOS.filter(p => !p.osm), d = await clima.grade(todos.map(p => ({ id: p.id, c: centro(p) })), forcar), dia = clima.diaLocal(est.diaM); if (est.vista !== 'melhores' || est.aberta) return;
+    const l = todos.filter(p => p.tipo === est.tipoM && (!est.regiao || p.regiao === est.regiao)).map(p => [p, clima.avaliar(p, d.por[p.id], dia)]).filter(x => x[1]).sort((a, b) => b[1].nota - a[1].nota || a[0].nome.localeCompare(b[0].nome));
+    est.cores = Object.fromEntries(l.map(([p, a]) => [p.id, a.sinal])); desenhar();
+    corpo.innerHTML = topo + `<p class="leve">O mapa está colorido pela mesma nota. Previsão de ${quando(d.quando)}${d.offline ? ', salva, sem internet' : ''}, das 8h às 18h.</p>` + l.map(([p, a]) => item(p, a.porques.join(', '), `<b class="sinal ${a.sinal}">${SINAL[a.sinal]}</b>`)).join('') + '<div class="linha"><button data-atualizar>Atualizar previsão</button></div>' + AVISO;
+  } catch (e) { console.warn(e); if (est.vista === 'melhores' && !est.aberta) corpo.innerHTML = topo + '<p>Não consegui buscar a previsão. Confira a internet.</p><button data-atualizar>Tentar de novo</button>'; }
 }
 function comecar() {
-  const g = t => COMECAR.filter(([id]) => porId[id].tipo === t).map(([id, m]) => itemHtml(porId[id], m)).join('');
-  $('#v-comecar').innerHTML = `<h2>Por onde começar</h2><p>Uma seleção para quem está conhecendo a ilha, da mais simples à mais puxada. A escolha é minha, com base nas fontes das fichas.</p><h3>5 praias</h3>${g('praia')}<h3>3 trilhas, nesta ordem</h3>${g('trilha')}
-  <div class="caixa"><h3 style="margin-top:0">O que levar</h3><p><b>Praia:</b> água, protetor solar, chapéu, dinheiro ou cartão, sacola para o lixo.</p><p><b>Trilha:</b> água, lanche, tênis fechado, repelente, protetor, capa de chuva, celular carregado com o mapa já aberto, sacola para o lixo.</p>
-  <p><b>Antes de sair:</b> veja a previsão, não vá com chuva, não vá sozinho, avise alguém e fique na trilha marcada. Emergência: Bombeiros, <a href="tel:193">193</a>.</p></div>`;
+  const g = t => COMECAR.filter(([id]) => porId[id].tipo === t).map(([id, m]) => item(porId[id], m)).join('');
+  corpo.innerHTML = `<h2>Por onde começar</h2><p>Uma seleção minha para quem está conhecendo a ilha, com base nas fontes das fichas.</p><h3>5 praias</h3>${g('praia')}<h3>3 trilhas, nesta ordem</h3>${g('trilha')}<div class="carta"><p><b>Praia:</b> água, protetor solar, chapéu, dinheiro ou cartão, sacola para o lixo.</p><p><b>Trilha:</b> água, lanche, tênis fechado, repelente, protetor, capa de chuva, celular carregado com o mapa já aberto, sacola para o lixo.</p><p><b>Antes de sair:</b> veja a previsão, não vá com chuva, não vá sozinho, avise alguém e fique na trilha marcada. Emergência: Bombeiros, <a href="tel:193">193</a>.</p></div>`;
 }
-const quando = t => new Date(t).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
-async function melhores(forcar = false) {
-  const el = $('#v-melhores'), topo = `<h2>Melhores para ${est.dia ? 'amanhã' : 'hoje'}</h2><div class="linha"><button data-dia="0" aria-pressed="${!est.dia}">Hoje</button><button data-dia="1" aria-pressed="${!!est.dia}">Amanhã</button><button data-tm="praia" aria-pressed="${est.tipoM === 'praia'}">Praias</button><button data-tm="trilha" aria-pressed="${est.tipoM === 'trilha'}">Trilhas</button></div>`;
-  el.innerHTML = topo + '<p>Buscando a previsão...</p>';
-  try {
-    const d = await clima.buscar(PONTOS, forcar), dia = clima.diaLocal(est.dia);
-    const r = $('#fRegiao').value, l = PONTOS.filter(p => p.tipo === est.tipoM && (!r || p.regiao === r)).map(p => [p, clima.avaliar(p, d, dia)]).filter(x => x[1]).sort((a, b) => b[1].nota - a[1].nota || a[0].nome.localeCompare(b[0].nome));
-    el.innerHTML = topo + `<p class="leve">Previsão de ${quando(d.quando)}${d.offline ? ' (salva, sem internet)' : ''}. Considera das 8h às 18h${r ? `, só ${r}` : ''}.</p><div class="linha"><button data-atualizar>Atualizar previsão</button></div>` +
-      l.map(([p, a]) => itemHtml(p, a.porques.join(', '), `<span class="sinal ${a.sinal}">${SINAL[a.sinal]}</span>`)).join('') + AVISO_MAR;
-  } catch { el.innerHTML = topo + '<p>Não consegui buscar a previsão. Confira a internet e tente de novo.</p><div class="linha"><button data-atualizar>Tentar de novo</button></div>'; }
-}
-const AVISO_MAR = '<p class="leve">O semáforo é uma estimativa automática. No mar, vale a bandeira dos guarda-vidas. Previsão: <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a>. Água: <a href="https://balneabilidade.ima.sc.gov.br/" target="_blank" rel="noopener">IMA</a>.</p>';
 function dados() {
   const m = Object.values(est.meus), c = s => m.filter(x => x.status === s).length;
-  $('#v-dados').innerHTML = `<h2>Meus dados</h2>` + (!nuvem.configurada ? '<div class="alerta">A nuvem ainda não foi configurada, então nada é salvo por enquanto.</div>' : !est.user ? '<p>Entre com sua conta Google para salvar e ver suas marcações em qualquer aparelho.</p><button class="cheio" data-entrar>Entrar com Google</button>' :
-    `<p>${esc(est.user.email ?? est.user.nome)}</p><p><b>${c('fui')}</b> visitados, <b>${c('quero')}</b> na lista de quero ir.</p><h3>Backup</h3><div class="linha"><button data-exportar>Exportar arquivo</button><button data-importar>Importar arquivo</button></div><input type="file" id="arq" accept="application/json,.json" hidden>
-     <p class="leve">Importar substitui os pontos que estiverem no arquivo e mantém os outros.</p><h3>Apagar tudo</h3>${est.zerar ? '<div class="alerta"><p>Isso apaga todas as marcações, notas e observações, em todos os aparelhos. Não dá para desfazer.</p><div class="linha"><button class="perigo" data-zerar-sim>Apagar mesmo</button><button data-zerar-nao>Cancelar</button></div></div>' : '<button class="perigo" data-zerar>Resetar meus dados</button>'}<h3>Conta</h3><button data-sair>Sair</button>`) +
-    `<h3>Sobre as informações</h3><p class="leve">Pesquisa feita em ${PESQUISA}. O que não foi confirmado aparece como "A confirmar". A posição dos pinos é aproximada.</p>`;
+  corpo.innerHTML = '<h2>Meus dados</h2>' + (!nuvem.configurada ? '<div class="alerta">A nuvem ainda não foi configurada, então nada é salvo.</div>' : !est.user ? '<p>Entre com sua conta Google para salvar e ver suas marcações em qualquer aparelho.</p><button class="cheio" data-entrar>Entrar com Google</button>' :
+    `<p class="leve">${esc(est.user.email ?? est.user.nome)}. <span id="sinc">${est.pendente ? 'Salvando...' : 'Tudo salvo na nuvem.'}</span></p><div class="nums"><div><b>${c('fui')}</b><span>visitados</span></div><div><b>${c('quero')}</b><span>quero ir</span></div></div><h3>Backup</h3><div class="linha"><button data-exportar>Exportar arquivo</button><button data-importar>Importar arquivo</button></div><input type="file" id="arq" accept="application/json,.json" hidden><p class="leve">Importar substitui os lugares que estiverem no arquivo e mantém os outros.</p><h3>Apagar tudo</h3>${est.zerar ? '<div class="alerta"><p>Isso apaga marcações, notas e observações em todos os aparelhos. Não dá para desfazer.</p><div class="linha"><button class="perigo" data-zerar-sim>Apagar mesmo</button><button data-zerar-nao>Cancelar</button></div></div>' : '<button class="perigo" data-zerar>Resetar meus dados</button>'}<h3>Conta</h3><button data-sair>Sair</button>`) +
+    `<h3>Sobre as informações</h3><p class="leve">Fichas pesquisadas em ${PESQUISA}. Contornos e traçados: © colaboradores do OpenStreetMap, licença ODbL. São colaborativos e podem ter erro: não use como única orientação em trilha.</p>`;
 }
 
 // Ficha
-const d1 = (rot, v) => `<dt>${rot}</dt><dd>${v ? esc(v) : '<span class="falta">A confirmar</span>'}</dd>`;
-function abrir(id) {
-  est.aberta = id; const p = porId[id], f = $('#ficha'), m = est.meus[id] ?? {}, praia = p.tipo === 'praia';
-  const campos = praia ? [['Mar', p.mar], ['Perigos', p.perigos], ['Como chegar', p.acesso], ['Estacionamento', p.estac], ['Infraestrutura', p.infra], ['Lotação', p.lotacao], ['Água (30/12/2026)', p.agua], ['Cães', p.pet ?? PET_PADRAO], ['Naturismo', p.naturismo ?? 'Sem indicação nas fontes consultadas.'], ['Melhor maré', p.mare], ['Melhor época', p.epoca], ['Perfil', p.perfil?.join(', ')]]
-    : [['Dificuldade', p.dif], ['Distância', p.dist], ['Duração', p.dur], ['Desnível', p.desn], ['Percurso', p.modo], ['Início', p.inicio], ['Destino', p.destino], ['Como chegar', p.acesso], ['Regras', p.regra], ['Sombra', p.sombra], ['Trechos expostos', p.exposto], ['Água no caminho', p.agua], ['Sinal de celular', p.sinal], ['Perigos', p.perigos], ['Cães', p.pet ?? 'Proibidos em trilhas de unidade de conservação, que são a maioria.'], ['Melhor horário', 'Cedo, pelo calor (sugestão geral).']];
-  const alvo = praia || !p.inicio ? p.nome : p.inicio;
-  f.innerHTML = `<div class="topo"><div><h2 id="fNome">${esc(p.nome)}</h2><span class="leve">${praia ? 'Praia' : 'Trilha'} · ${p.regiao}</span></div><button data-fechar aria-label="Fechar ficha">Fechar</button></div>
-  ${p.fechada ? `<div class="alerta"><b>Trilha fechada.</b> ${esc(p.fechada)}</div>` : ''}${p.extra ? `<p>${esc(p.extra)}</p>` : ''}
-  <div class="linha" id="bStatus"></div><div class="caixa" id="prev"></div>
-  <a class="rota" target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(alvo + ', Florianópolis, SC')}">Abrir rota no Google Maps</a>
-  <dl>${campos.map(c => d1(...c)).join('')}</dl>
-  <h3>Minha visita</h3><label for="mData">Data</label><input type="date" id="mData" value="${esc(m.data ?? '')}">
-  ${CRIT.map(([k, r]) => { const v = m.notas?.[k]; return `<div class="nota"><label for="n-${k}">${r}</label><input type="range" min="0" max="5" step="1" id="n-${k}" data-nota="${k}" value="${v ?? 0}"><output>${v == null ? 'sem nota' : v + ' de 5'}</output></div>`; }).join('')}
-  <label for="mObs">Observações</label><textarea id="mObs" maxlength="5000">${esc(m.obs ?? '')}</textarea>
-  ${pos(p) ? `<p class="leve">Pino em posição aproximada.</p>` : `<p class="leve">Sem local confirmado, por isso não aparece no mapa.</p>`}<div class="linha"><button data-pos>Estou aqui: ${pos(p) ? 'corrigir' : 'criar'} pino</button></div>
-  <h3>Fontes</h3><ul class="fontes">${p.f.map(x => `<li><a href="${FONTES[x][1]}" target="_blank" rel="noopener">${esc(FONTES[x][0])}</a></li>`).join('')}</ul>`;
-  f.hidden = false; f.scrollTop = 0; f.focus({ preventScroll: true }); botoes(); previsao(p);
-  const c = pos(p); if (c && est.vista === 'mapa') mapa.panTo(innerWidth < 900 ? [c[0] - 90 / 2 ** (mapa.getZoom()), c[1]] : c);
+function abrir(id) { if (est.aberta === id) return; gravarTexto(); if (location.hash.slice(1) === id) mostrar(id); else location.hash = id; }
+function fechar() { gravarTexto(); if (location.hash) history.pushState(null, '', location.pathname + location.search); mostrar(null); }
+function mostrar(id) {
+  if (id && !porId[id]) id = null; est.aberta = id; est.dia = tarde() ? 1 : 0; est.previsao = null; const p = id && porId[id]; marcarPontas(p);
+  if (!p) { ver(est.vista); return; }
+  est.cores = null; desenhar(); if (!largo() && nivel !== 1) altura(1); ficha(p); corpo.scrollTop = 0; corpo.focus({ preventScroll: true });
+  if (GEO[id]) enquadrar(limites(id));
+}
+function ficha(p) {
+  const praia = p.tipo === 'praia', eu = GEO[p.id]?.eu, g = eu ? null : GEO[p.id], m = est.meus[p.id] ?? {}, falta = [];
+  const campos = (praia ? [['Mar', p.mar], ['Perigos', p.perigos], ['Como chegar', p.acesso], ['Estacionamento', p.estac], ['Infraestrutura', p.infra], ['Lotação', p.lotacao], [`Água (${PESQUISA})`, p.agua], ['Cães', p.osm ? null : p.pet ?? PET_PADRAO], ['Naturismo', p.naturismo ?? (p.osm ? null : 'Sem indicação nas fontes consultadas.')], ['Melhor maré', p.mare], ['Melhor época', p.epoca], ['Perfil', p.perfil?.join(', ')]]
+    : [['Percurso', p.modo], ['Começa em', p.inicio], ['Termina em', p.destino], ['Como chegar', p.acesso], ['Regras', p.regra], ['Dificuldade', p.dif && false], ['Sombra', p.sombra], ['Trechos expostos', p.exposto], ['Água no caminho', p.agua], ['Sinal de celular', p.sinal], ['Perigos', p.perigos], ['Cães', p.pet ?? 'Proibidos em trilhas de unidade de conservação, que são a maioria.']]).filter(([r, v]) => { if (v === false) return false; if (!v) falta.push(r.replace(/ \(.*/, '').toLowerCase()); return v; });
+  if (!praia) for (const [r, v] of [['dificuldade', p.dif], ['duração', p.dur], ['distância', dist(p)]]) if (!v) falta.push(r);
+  const nums = praia ? '' : `<div class="nums">${[[dist(p)?.replace(/ \(.*| Outra.*/g, ''), p.dist ? 'distância' : 'medida no mapa, só ida'], [p.dur?.replace('Cerca de ', '~'), 'duração'], [p.dif, 'dificuldade'], [p.desn?.replace('Cerca de ', '~').replace(/,.*/, ''), 'desnível']].filter(x => x[0]).map(([a, b]) => `<div><b>${esc(a)}</b><span>${b}</span></div>`).join('')}</div>`;
+  const ini = !praia && g ? g.c[0][0] : null, alvo = ini ? ini.join(',') : encodeURIComponent((p.inicio ?? p.nome) + ', Florianópolis, SC'), c = centro(p);
+  corpo.innerHTML = `<div class="linha" style="margin:0 0 6px"><button data-fechar style="flex:none">← Voltar</button></div><h2 id="nome">${esc(p.nome)}</h2><p class="leve">${praia ? 'Praia' : 'Trilha'} · ${p.regiao}</p>
+  ${p.fechada ? `<div class="alerta"><b>Trilha fechada.</b> ${esc(p.fechada)}</div>` : ''}${p.osm ? `<div class="nota-osm">${praia ? 'Existe no OpenStreetMap, mas ainda não tem ficha pesquisada.' : '<b>Confirme antes de ir.</b> Este traçado vem do OpenStreetMap. Não verifiquei se a trilha está aberta, sinalizada ou permitida.'}</div>` : ''}${p.extra ? `<p>${esc(p.extra)}</p>` : ''}
+  <div class="linha" id="bStatus"></div>${nums}<div class="carta" id="prev"></div>
+  ${!praia && g ? `<div class="carta"><h3 style="margin-top:0">O caminho</h3><div class="linha"><button data-ponta="0">Ver ${nomesPontas(g)[0].toLowerCase()}</button><button data-ponta="1">Ver ${nomesPontas(g)[1].toLowerCase()}</button><button data-ponta="2">Ver tudo</button></div><div id="alt"></div><p class="leve">Traçado de ${num(g.km, 2)} km, só ida, medido no OpenStreetMap.${g.s === 0 ? ' O sentido não é informado na fonte.' : ''}</p></div>` : ''}
+  <div class="linha"><a class="rota" target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=${alvo}">${praia ? 'Rota até a praia' : ini ? (g.s === 0 ? 'Rota até a ponta A' : 'Rota até o início') : 'Rota no Google Maps'}</a>${g ? `<a class="rota" style="background:none;color:inherit;border:1px solid var(--linha)" target="_blank" rel="noopener" href="https://www.google.com/maps/@${c.join(',')},1200m/data=!3m1!1e3">Ver satélite</a>` : ''}</div>
+  ${campos.length ? `<h3>Detalhes</h3><dl>${campos.map(([r, v]) => `<dt>${r}</dt><dd>${esc(v)}</dd>`).join('')}</dl>` : ''}${falta.length ? `<p class="leve"><b>A confirmar:</b> ${falta.join(', ')}.</p>` : ''}
+  <h3>Minha visita</h3><label for="mData">Data</label><input type="date" id="mData" value="${esc(m.data ?? '')}"><div id="crits"></div><label for="mObs">Observações</label><textarea id="mObs" maxlength="5000">${esc(m.obs ?? '')}</textarea>
+  ${!g ? `<div class="nota-osm">${eu ? '<b>Local marcado por você.</b> O contorno ainda não foi confirmado.' : '<b>Sem local confirmado.</b> Por isso não aparece no mapa, e a previsão é da região. Quando estiver lá, toque no botão para marcar.'}</div><button data-pos>Estou aqui: ${eu ? 'corrigir' : 'marcar'} local</button>` : g.a ? '<p class="leve">Contorno aproximado: a divisão exata desta praia não está na fonte.</p>' : ''}
+  <h3>Fontes</h3><ul class="fontes">${[...new Set([...p.f, ...(g ? ['OSM'] : [])])].map(x => `<li><a href="${FONTES[x][1]}" target="_blank" rel="noopener">${esc(FONTES[x][0])}</a></li>`).join('')}</ul>`;
+  botoes(); criterios(); previsao(p); if (!praia && g) perfil(p);
 }
 function botoes() { const s = est.meus[est.aberta]?.status, b = $('#bStatus'); if (b) b.innerHTML = ['quero', 'fui'].map(k => `<button data-status="${k}" aria-pressed="${s === k}">${STATUS[k]}</button>`).join(''); }
-async function previsao(p, forcar = false) {
-  const el = $('#prev'); if (p.lat == null) { el.innerHTML = '<p>Sem previsão, porque o local ainda não foi confirmado.</p>'; return; }
-  el.innerHTML = '<p>Buscando a previsão...</p>';
-  try {
-    const d = await clima.buscar(PONTOS, forcar); if (est.aberta !== p.id) return;
-    const bloco = (rot, a) => a ? `<div><b>${rot}</b><p><span class="sinal ${a.sinal}">${SINAL[a.sinal]}</span></p><p>${esc(a.porques.join(', '))}</p><p>${num(a.tempMin)} a ${num(a.tempMax)} °C</p><p>Chuva: ${num(a.prob)}%, ${num(a.chuva, 1)} mm</p><p>Vento: ${num(a.vento)} km/h de ${clima.rumo(a.rumo)}, rajadas de ${num(a.rajada)}</p>${p.tipo === 'praia' ? `<p>Ondas: ${a.onda == null ? 'sem dado' : `${num(a.onda, 1)} m, ${num(a.periodo)} s`}</p>` : ''}<p>UV máximo: ${num(a.uv)}</p></div>` : `<div><b>${rot}</b><p>Sem dado.</p></div>`;
-    el.innerHTML = `<h3 style="margin-top:0">Bom para ir?</h3><div class="dias">${bloco('Hoje', clima.avaliar(p, d, clima.diaLocal()))}${bloco('Amanhã', clima.avaliar(p, d, clima.diaLocal(1)))}</div><p class="leve">Atualizado em ${quando(d.quando)}${d.offline ? ' (salvo, sem internet)' : ''}.${p.tipo === 'praia' ? ' No mar, vale a bandeira dos guarda-vidas. Ondas em baía e lagoa podem sair imprecisas.' : ''}</p><button data-atualizar-ficha>Atualizar</button>`;
-  } catch { if (est.aberta === p.id) el.innerHTML = '<p>Não consegui buscar a previsão. Confira a internet.</p><button data-atualizar-ficha>Tentar de novo</button>'; }
+function criterios() { const n = est.meus[est.aberta]?.notas ?? {}, b = $('#crits'); if (b) b.innerHTML = CRIT.map(([k, r]) => `<div class="crit"><span>${r}</span><div role="group" aria-label="${r}">${[0, 1, 2, 3, 4, 5].map(v => `<button data-nota="${k}" data-val="${v}" aria-pressed="${n[k] === v}">${v}</button>`).join('')}</div></div>`).join(''); }
+async function perfil(p) {
+  const el = $('#alt'), g = GEO[p.id]; try {
+    const { alt } = await clima.altitude(g.c[0]); if (est.aberta !== p.id || !el.isConnected) return;
+    const a = Math.min(...alt), b = Math.max(...alt), x = i => 4 + i * 312 / (alt.length - 1), y = v => 74 - (v - a) * 62 / Math.max(20, b - a), l = alt.map((v, i) => `${x(i).toFixed(1)} ${y(v).toFixed(1)}`).join('L');
+    el.innerHTML = `<svg class="graf" viewBox="0 0 320 94" style="cursor:auto" role="img" aria-label="Altitude de ${num(a)} a ${num(b)} metros"><path d="M${l}L316 78L4 78Z" fill="var(--trilha)" opacity=".18"/><path d="M${l}" fill="none" stroke="var(--trilha)" stroke-width="2.5" stroke-linejoin="round"/><text x="4" y="92">${nomesPontas(g)[0]}</text><text x="316" y="92" text-anchor="end">${nomesPontas(g)[1]}</text></svg><p>Altitude entre ${num(a)} e ${num(b)} m <span class="leve">(estimativa por satélite, imprecisa em trechos curtos)</span></p>`;
+  } catch { /* sem perfil quando não há internet */ }
 }
-const fechar = () => { gravarTexto(); $('#ficha').hidden = true; est.aberta = null; };
+
+// Previsão hora a hora
+const icone = (c, dia) => {
+  const sol = dia ? '<circle cx="16" cy="16" r="6" fill="#e0a021"/><path d="M16 4v3M16 25v3M4 16h3M25 16h3M7.5 7.5l2 2M22.5 22.5l2 2M7.5 24.5l2-2M22.5 9.5l2-2" stroke="#e0a021" stroke-width="2" stroke-linecap="round"/>' : '<path d="M21 19A9 9 0 0 1 13 7a9 9 0 1 0 8 12Z" fill="#8f9ccb"/>', nuv = y => `<path d="M10 ${y}a5 5 0 0 1 .6-10 7 7 0 0 1 13 1.600a4.300 4.300 0 0 1-.6 8.400Z" fill="light-dark(#a9b4bb,#8b979f)"/>`, gota = '<path d="M12 24l-1.500 4M17 24l-1.500 4M22 24l-1.500 4" stroke="var(--praia)" stroke-width="2.200" stroke-linecap="round"/>';
+  return `<svg viewBox="0 0 32 32" aria-hidden="true">${c == null ? '' : c <= 1 ? sol : c === 2 ? `<g transform="translate(-3 -4) scale(.85)">${sol}</g>` + nuv(25) : c <= 48 && c !== 45 && c !== 48 ? nuv(23) : c <= 48 ? nuv(20) + '<path d="M8 24h16M11 28h11" stroke="var(--cinza)" stroke-width="2" stroke-linecap="round"/>' : c < 95 ? nuv(21) + gota : nuv(20) + '<path d="M17 20l-4 6h4l-2 5" fill="none" stroke="#e0a021" stroke-width="2.200" stroke-linejoin="round"/>'}</svg>`;
+};
+const TEMPO = c => c == null ? '' : c === 0 ? 'Céu limpo' : c <= 2 ? 'Poucas nuvens' : c === 3 ? 'Nublado' : c <= 48 ? 'Neblina' : c <= 57 ? 'Garoa' : c <= 82 ? 'Chuva' : c < 95 ? 'Pancadas' : 'Trovoada';
+async function previsao(p, forcar) {
+  const el = $('#prev'); el.innerHTML = '<p>Buscando a previsão...</p>';
+  try { const d = await clima.detalhe(...centro(p).map(x => +x.toFixed(3)), p.tipo === 'praia', forcar); if (est.aberta !== p.id || !el.isConnected) return; est.previsao = d; est.hora = est.dia ? 10 : clima.horaAgora(); pintarPrevisao(p); }
+  catch (e) { console.warn(e); if (est.aberta === p.id) el.innerHTML = '<p>Não consegui buscar a previsão. Confira a internet.</p><button data-atualizar-ficha>Tentar de novo</button>'; }
+}
+function pintarPrevisao(p) {
+  const d = est.previsao, dia = clima.diaLocal(est.dia), hs = clima.horas(d, dia), a = clima.avaliar(p, d, dia), j = clima.janela(p, hs, est.dia === 0);
+  const nomes = i => i === 0 ? 'Hoje' : i === 1 ? 'Amanhã' : new Date(clima.diaLocal(i) + 'T12:00').toLocaleDateString('pt-BR', { weekday: 'short' }).replace('.', '');
+  const dias = [0, 1, 2, 3, 4, 5, 6].map(i => { const h = clima.horas(d, clima.diaLocal(i)); if (!h.length) return ''; const t = h.map(x => x.temp).filter(x => x != null), dd = h.filter(x => x.h >= 8 && x.h <= 18), av = clima.avaliar(p, d, clima.diaLocal(i)), pior = Math.max(...dd.map(x => x.cod ?? 0)); return `<button data-diap="${i}" aria-pressed="${i === est.dia}" aria-label="${nomes(i)}, ${av ? SINAL[av.sinal] : ''}">${nomes(i)}${icone(pior, 1)}<b>${num(Math.max(...t))}°</b><span>${num(Math.min(...t))}°</span><i class="${av?.sinal ?? ''}"></i></button>`; }).join('');
+  const por = d.sol?.sunset?.find(s => s.startsWith(dia))?.slice(11, 16);
+  $('#prev').innerHTML = `<div class="dias">${dias}</div>${a && !(est.dia === 0 && clima.horaAgora() >= 18) ? `<p><b class="sinal ${a.sinal}">${SINAL[a.sinal]}${a.sinal === 'bom' ? ' para ir' : ''}</b> <span class="leve">${esc(a.porques.join(', '))}</span></p>` : ''}<p class="janela">${j ? `Melhor janela: ${j[0]}h às ${j[1]}h` : est.dia === 0 && clima.horaAgora() >= 16 ? 'O dia já está acabando.' : 'Sem uma janela boa neste dia.'}</p>
+  <div class="agora" id="agora" aria-live="polite"></div><svg class="graf" id="graf" viewBox="0 0 320 128" role="img" aria-label="Temperatura e chance de chuva hora a hora"></svg><label class="leve" for="hora">Arraste para ver cada horário</label><input type="range" id="hora" min="0" max="23" step="1" value="${est.hora}">
+  <p class="leve">${por ? `Pôr do sol às ${por}. ` : ''}Atualizado em ${quando(d.quando)}${d.offline ? ' (salvo, sem internet)' : ''}.${p.tipo === 'praia' ? ' No mar, vale a bandeira dos guarda-vidas.' : ''}</p><button data-atualizar-ficha>Atualizar</button>`;
+  pintarHora(hs);
+}
+function pintarHora(hs = clima.horas(est.previsao, clima.diaLocal(est.dia))) {
+  const h = hs.find(x => x.h === est.hora) ?? hs[0], g = $('#graf'); if (!h || !g) return;
+  const x = i => 8 + i * 304 / 23, ts = hs.map(q => q.temp), a = Math.min(...ts), b = Math.max(...ts), y = t => 58 - (t - a) * 38 / Math.max(4, b - a), pMax = ts.indexOf(b), pMin = ts.indexOf(a), T = (i, dy) => `<text x="${Math.min(300, Math.max(14, x(hs[i].h)))}" y="${y(ts[i]) + dy}" text-anchor="middle">${num(ts[i])}°</text>`;
+  g.innerHTML = hs.map(q => { const v = q.prob ?? 0, al = Math.max(1, v * 0.34); return `<rect x="${x(q.h) - 4.5}" y="${110 - al}" width="9" height="${al}" rx="2" fill="var(--praia)" opacity="${v >= 35 ? 1 : 0.35}"/>`; }).join('') + `<line x1="${x(h.h)}" x2="${x(h.h)}" y1="6" y2="110" stroke="var(--cinza)" stroke-width="1"/><path d="M${hs.map(q => `${x(q.h)} ${y(q.temp)}`).join('L')}" fill="none" stroke="var(--trilha)" stroke-width="2.5" stroke-linejoin="round"/>${T(pMax, -8)}${T(pMin, 16)}<circle cx="${x(h.h)}" cy="${y(h.temp)}" r="5" fill="var(--trilha)" stroke="var(--carta)" stroke-width="2"/>` + [0, 6, 12, 18, 23].map(i => `<text x="${x(i)}" y="125" text-anchor="${i === 0 ? 'start' : i === 23 ? 'end' : 'middle'}">${i}h</text>`).join('');
+  $('#agora').innerHTML = `${icone(h.cod, h.dia)}<b>${num(h.temp)}°</b><span>${h.h}h. ${TEMPO(h.cod)}. Chuva ${num(h.prob)}%${h.mm ? `, ${num(h.mm, 1)} mm` : ''}<br>Vento ${num(h.vento)} km/h ${h.dir == null ? '' : 'de ' + clima.rumo(h.dir)}${h.onda != null ? `. Ondas ${num(h.onda, 1)} m, ${num(h.per)} s` : ''}${h.uv >= 1 ? `. UV ${num(h.uv)}` : ''}</span>`;
+}
 
 // Gravação
-function podeSalvar() {
-  if (!nuvem.configurada) { avisar('A nuvem ainda não foi configurada, então não dá para salvar.'); return false; }
-  if (!est.user) { avisar('Entre com sua conta Google para salvar.'); return false; }
-  return true;
-}
+function podeSalvar() { if (!nuvem.configurada) { avisar('A nuvem ainda não foi configurada.'); return false; } if (!est.user) { avisar('Entre com sua conta Google para salvar.'); return false; } return true; }
 const erroSalvar = e => { console.error(e); avisar('Não salvou na nuvem. Tente de novo.'); };
 function salvar(id, c) { if (!podeSalvar()) return false; est.meus[id] = { ...est.meus[id], ...c, notas: { ...est.meus[id]?.notas, ...c.notas } }; nuvem.salvar(id, c).catch(erroSalvar); return true; }
 let tObs, obsId = null;
 function gravarTexto() { clearTimeout(tObs); if (!obsId) return; const id = obsId, v = $('#mObs')?.value; obsId = null; if (v != null) salvar(id, { obs: v }); }
-function redesenhar() { desenharPinos(); if (est.vista === 'lista') lista(); if (est.vista === 'dados') dados(); botoes(); }
-function ir(v) {
-  est.vista = v; est.zerar = false; for (const s of document.querySelectorAll('main>section')) s.hidden = s.id !== 'v-' + v;
-  for (const b of document.querySelectorAll('nav button')) b.toggleAttribute('aria-current', b.dataset.v === v);
-  $('#filtros').hidden = !['mapa', 'lista'].includes(v);
-  if (v === 'mapa') mapa.invalidateSize(); else ({ lista, melhores, comecar, dados })[v]();
+function ver(v) {
+  est.vista = v; if (v !== 'melhores') est.cores = null; est.zerar &&= v === 'dados'; for (const b of document.querySelectorAll('nav button')) b.toggleAttribute('aria-current', b.dataset.v === v);
+  desenhar(); corpo.scrollTop = 0; ({ explorar, melhores: () => melhores(), comecar, dados })[v]();
 }
 function exportar() {
-  const b = new Blob([JSON.stringify({ app: 'guia-floripa', versao: 1, exportado: new Date().toISOString(), pontos: est.meus }, null, 2)], { type: 'application/json' }), a = document.createElement('a');
-  a.href = URL.createObjectURL(b); a.download = `guia-floripa-backup-${clima.diaLocal()}.json`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify({ app: 'guia-floripa', versao: 1, exportado: new Date().toISOString(), pontos: est.meus }, null, 2)], { type: 'application/json' }));
+  a.download = `guia-floripa-backup-${clima.diaLocal()}.json`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 }
 async function importar(arq) {
   try {
     const j = JSON.parse(await arq.text()); if (j.app !== 'guia-floripa' || !j.pontos || typeof j.pontos !== 'object') throw 0;
     const ok = {}; for (const [id, d] of Object.entries(j.pontos)) {
       if (!porId[id] || !d || typeof d !== 'object') continue; const x = {};
-      if (['quero', 'fui', ''].includes(d.status)) x.status = d.status;
-      if (/^(\d{4}-\d\d-\d\d)?$/.test(d.data ?? 'x')) x.data = d.data;
-      if (typeof d.obs === 'string') x.obs = d.obs.slice(0, 5000);
-      x.notas = Object.fromEntries(CRIT.map(c => [c[0], d.notas?.[c[0]]]).filter(([, n]) => Number.isInteger(n) && n >= 0 && n <= 5));
-      if (isFinite(d.pos?.lat) && isFinite(d.pos?.lon)) x.pos = { lat: +d.pos.lat, lon: +d.pos.lon };
-      ok[id] = x;
+      if (['quero', 'fui', ''].includes(d.status)) x.status = d.status; if (/^(\d{4}-\d\d-\d\d)?$/.test(d.data ?? 'x')) x.data = d.data; if (typeof d.obs === 'string') x.obs = d.obs.slice(0, 5000);
+      x.notas = Object.fromEntries(CRIT.map(c => [c[0], d.notas?.[c[0]]]).filter(([, n]) => Number.isInteger(n) && n >= 0 && n <= 5)); if (Number.isFinite(d.pos?.lat) && Number.isFinite(d.pos?.lon)) x.pos = { lat: d.pos.lat, lon: d.pos.lon }; ok[id] = x;
     }
-    await nuvem.importar(ok); avisar(`${Object.keys(ok).length} pontos importados.`);
-  } catch (e) { avisar('Não consegui importar. Confira se é um backup deste guia.'); }
+    await nuvem.importar(ok); avisar(`${Object.keys(ok).length} lugares importados.`);
+  } catch { avisar('Não consegui importar. Confira se é um backup deste guia.'); }
 }
 async function entrar() {
   if (!nuvem.configurada) return avisar('A nuvem ainda não foi configurada.');
   try { await nuvem.entrar(); } catch (e) { if (!/popup-closed|cancelled/.test(e.code ?? '')) avisar(/unauthorized-domain/.test(e.code) ? 'Este endereço não está nos domínios autorizados do Firebase.' : /popup-blocked/.test(e.code) ? 'O navegador bloqueou a janela de login. Libere pop-ups e tente de novo.' : 'O login não funcionou. Tente de novo.'); }
 }
 document.addEventListener('click', e => {
-  const b = e.target.closest('button'); if (!b) return; const d = b.dataset;
-  if (d.v) ir(d.v); else if (d.abrir) { if (est.aberta) gravarTexto(); abrir(d.abrir); }
-  else if ('fechar' in d) fechar();
-  else if (d.status) { const s = est.meus[est.aberta]?.status === d.status ? '' : d.status, c = { status: s }; if (s === 'fui' && !est.meus[est.aberta]?.data) c.data = clima.diaLocal(); if (salvar(est.aberta, c)) { if (c.data) $('#mData').value = c.data; redesenhar(); } }
-  else if (d.dia) { est.dia = +d.dia; melhores(); } else if (d.tm) { est.tipoM = d.tm; melhores(); }
-  else if ('atualizar' in d) melhores(true); else if ('atualizarFicha' in d) previsao(porId[est.aberta], true);
-  else if (b.id === 'conta') est.user ? ir('dados') : entrar(); else if ('entrar' in d) entrar(); else if ('sair' in d) nuvem.sair();
+  const b = e.target.closest('button'); if (!b) return; const d = b.dataset, id = est.aberta;
+  if (d.v) { if (id) { gravarTexto(); est.vista = d.v; fechar(); } else ver(d.v); if (!largo() && nivel === 0) altura(1); if (d.v === 'melhores') enquadrar(tudo()); }
+  else if (d.abrir) abrir(d.abrir); else if ('fechar' in d) fechar();
+  else if (d.chip) { est[d.chip] = d.chip === 'extras' ? !est.extras : est[d.chip] === d.val ? '' : d.val; chips(); desenhar(); if (!id) ver('explorar'); }
+  else if (d.m) { est[d.m] = d.m === 'diaM' ? +d.val : d.val; melhores(); } else if ('atualizar' in d) melhores(true);
+  else if (d.diap) { est.dia = +d.diap; if (est.dia && (est.hora < 6 || est.hora > 18)) est.hora = 10; pintarPrevisao(porId[id]); } else if ('atualizarFicha' in d) previsao(porId[id], true);
+  else if (d.ponta) { const c = GEO[id].c[0]; if (d.ponta === '2') enquadrar(limites(id)); else enquadrar(L.latLng(d.ponta === '0' ? c[0] : c.at(-1)).toBounds(350)); if (!largo() && nivel === 2) altura(1); }
+  else if (d.status) { const s = est.meus[id]?.status === d.status ? '' : d.status, c = { status: s }; if (s === 'fui' && !est.meus[id]?.data) c.data = clima.diaLocal(); if (salvar(id, c)) { if (c.data) $('#mData').value = c.data; botoes(); desenhar(); } }
+  else if (d.nota) { const v = est.meus[id]?.notas?.[d.nota] === +d.val ? null : +d.val; if (salvar(id, { notas: { [d.nota]: v } })) criterios(); }
+  else if (b.id === 'conta') est.user ? (id ? (est.vista = 'dados', fechar()) : ver('dados')) : entrar(); else if ('entrar' in d) entrar(); else if ('sair' in d) nuvem.sair();
   else if ('exportar' in d) exportar(); else if ('importar' in d) $('#arq').click();
   else if ('zerar' in d) { est.zerar = true; dados(); } else if ('zerarNao' in d) { est.zerar = false; dados(); }
   else if ('zerarSim' in d) { est.zerar = false; nuvem.apagar(Object.keys(est.meus)).then(() => avisar('Tudo apagado.')).catch(erroSalvar); }
-  else if ('pos' in d) { const id = est.aberta; if (!podeSalvar()) return; navigator.geolocation?.getCurrentPosition(g => { if (salvar(id, { pos: { lat: +g.coords.latitude.toFixed(5), lon: +g.coords.longitude.toFixed(5) } })) { redesenhar(); avisar('Pino salvo na sua posição.'); } }, () => avisar('Não consegui sua localização. Libere o acesso no navegador.'), { enableHighAccuracy: true, timeout: 15000 }); }
+  else if ('pos' in d) { if (podeSalvar()) navigator.geolocation?.getCurrentPosition(g => { if (salvar(id, { pos: { lat: +g.coords.latitude.toFixed(5), lon: +g.coords.longitude.toFixed(5) } })) { avisar('Local marcado no mapa.'); desenhar(); if (est.aberta === id) { ficha(porId[id]); enquadrar(limites(id)); } } }, () => avisar('Não consegui sua localização. Libere o acesso no navegador.'), { enableHighAccuracy: true, timeout: 15000 }); }
 });
 document.addEventListener('input', e => {
-  const t = e.target; if (t.dataset.nota) t.nextElementSibling.textContent = t.value + ' de 5';
-  if (t.id === 'mObs') { obsId = est.aberta; clearTimeout(tObs); tObs = setTimeout(gravarTexto, 900); }
-  if (t.closest('#filtros')) redesenhar();
+  const t = e.target; if (t.id === 'hora') { est.hora = +t.value; pintarHora(); } if (t.id === 'mObs') { obsId = est.aberta; clearTimeout(tObs); tObs = setTimeout(gravarTexto, 900); }
+  if (t.id === 'busca') { if (est.aberta) fechar(); est.vista === 'explorar' ? (desenhar(), explorar()) : ver('explorar'); }
 });
 document.addEventListener('change', e => {
-  const t = e.target; if (t.dataset.nota) salvar(est.aberta, { notas: { [t.dataset.nota]: +t.value } });
-  if (t.id === 'mData') salvar(est.aberta, { data: t.value }); if (t.id === 'mObs') gravarTexto();
-  if (t.id === 'arq' && t.files[0]) importar(t.files[0]).finally(() => { t.value = ''; });
+  const t = e.target; if (t.id === 'mData') salvar(est.aberta, { data: t.value }); if (t.id === 'mObs') gravarTexto(); if (t.id === 'arq' && t.files[0]) importar(t.files[0]).finally(() => { t.value = ''; });
+  if (t.id === 'fRegiao') { est.regiao = t.value; if (est.aberta) fechar(); else if (est.vista === 'melhores') melhores(); else ver('explorar'); const v = visiveis().filter(p => GEO[p.id]); if (v.length) enquadrar(v.reduce((b, p) => b.extend(limites(p.id)), L.latLngBounds([]))); }
 });
+corpo.addEventListener('pointermove', e => { const g = e.target.closest?.('#graf'); if (!g || (e.pointerType === 'mouse' && !e.buttons)) return; const r = g.getBoundingClientRect(); est.hora = Math.max(0, Math.min(23, Math.round(((e.clientX - r.left) / r.width * 320 - 8) / 304 * 23))); $('#hora').value = est.hora; pintarHora(); });
+corpo.addEventListener('mouseover', e => { const b = e.target.closest('[data-abrir]'); realce(b?.dataset.abrir ?? null); });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && est.aberta) fechar(); });
+addEventListener('hashchange', () => mostrar(location.hash.slice(1) || null)); addEventListener('popstate', () => { if (!location.hash && est.aberta) mostrar(null); });
 addEventListener('pagehide', gravarTexto); document.addEventListener('visibilitychange', () => document.hidden && gravarTexto());
-ir('mapa'); desenharPinos();
+altura(1); chips(); ver('explorar'); if (porId[location.hash.slice(1)]) mostrar(location.hash.slice(1)); else mapa.fitBounds(tudo(), folga());
+let primeira = true;
 nuvem.iniciar({
-  aoUsuario: u => { est.user = u; $('#conta').textContent = u ? u.nome.split(' ')[0] : 'Entrar'; if (!u) $('#sinc').textContent = ''; if (est.vista === 'dados') dados(); },
+  aoUsuario: u => { est.user = u; primeira = true; $('#conta').textContent = u ? u.nome.split(' ')[0] : 'Entrar'; if (est.vista === 'dados' && !est.aberta) dados(); },
   aoDados: (d, pendente) => {
-    const primeira = !est.carregado; est.meus = d; est.carregado = !!est.user; $('#sinc').textContent = est.user ? (pendente ? 'Salvando...' : 'Salvo na nuvem') : ''; redesenhar();
-    if (primeira && est.user && est.aberta && !obsId) abrir(est.aberta);
+    est.meus = d; est.pendente = pendente; desenhar();
+    if (est.aberta) { if (primeira && est.user && !obsId) { const y = corpo.scrollTop; const m = d[est.aberta] ?? {}; $('#mData').value = m.data ?? ''; $('#mObs').value = m.obs ?? ''; corpo.scrollTop = y; } botoes(); criterios(); }
+    else if (est.vista === 'dados') dados(); else if (est.vista === 'explorar') explorar(); primeira = false;
   },
   aoErro: e => { console.error(e); avisar('Sem acesso aos seus dados. Confira as regras do Firestore.'); },
 }).catch(e => { console.error(e); avisar('Não consegui carregar a nuvem. Confira a internet.'); });
