@@ -42,7 +42,7 @@ h1,h2{font-family:var(--serifa);font-weight:500;font-size:27px;line-height:1.15;
 .graf{display:block;width:100%;touch-action:pan-y;cursor:ew-resize}.graf text{font:12px system-ui;fill:var(--cinza)}input[type=range]{width:100%;height:36px;accent-color:var(--tinta);margin:0}
 .janela{font-weight:600;margin:4px 0}dl{margin:0;display:grid;grid-template-columns:minmax(0,8.4em) minmax(0,1fr)}dt,dd{margin:0;padding:9px 0;border-bottom:1px solid var(--linha)}dt{color:var(--cinza);font-size:15px;padding-right:8px}
 .crit{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:5px 0;flex-wrap:wrap}.crit div{display:flex;gap:3px}.crit button{width:38px;min-height:40px;padding:0;border-radius:10px}
-textarea,input[type=date]{width:100%;border:1px solid var(--linha);border-radius:12px;padding:10px;background:var(--carta);min-height:44px}textarea{min-height:96px}.fontes{font-size:14px;padding-left:18px}
+textarea,input[type=date]{width:100%;border:1px solid var(--linha);border-radius:12px;padding:10px;background:var(--carta);min-height:44px}textarea{min-height:96px}.nota-osm button{min-height:40px;margin-left:6px}.fontes{font-size:14px;padding-left:18px}
 #aviso{position:fixed;z-index:1100;left:12px;right:12px;bottom:calc(var(--nav) + 14px);max-width:480px;margin:auto;background:var(--tinta);color:var(--fundo);padding:12px 16px;border-radius:14px}
 @media(max-width:380px){.crit button{width:36px}}
 @media(min-width:860px){:root{--lado:420px;--nav:0px}body.fechado{--lado:0px}
