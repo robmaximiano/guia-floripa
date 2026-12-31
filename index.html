@@ -13,11 +13,12 @@
   <div id="barra"><input id="busca" type="search" placeholder="Buscar praia ou trilha" aria-label="Buscar praia ou trilha"><button id="conta">Entrar</button></div>
   <div id="chips" role="group" aria-label="Filtros"></div>
 </div>
-<main id="painel">
-  <button id="puxador" aria-label="Aumentar ou diminuir o painel"><i></i></button>
-  <nav aria-label="Seções"><button data-v="explorar">Explorar</button><button data-v="melhores">Melhores</button><button data-v="comecar">Começar</button><button data-v="dados">Meus dados</button></nav>
-  <div id="corpo" tabindex="-1"></div>
-</main>
+<nav aria-label="Seções">
+  <button data-v="explorar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4 3.5 6.5v13L9 17l6 3 5.5-2.5v-13L15 7 9 4ZM9 4v13M15 7v13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Explorar</span></button><button data-v="melhores"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 7.5a4.5 4.5 0 1 0 0 9 4.5 4.5 0 0 0 0-9ZM12 2.5V4M12 20v1.5M2.5 12H4M20 12h1.5M5.3 5.3l1 1M17.7 17.7l1 1M5.3 18.7l1-1M17.7 6.3l1-1" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Melhores</span></button><button data-v="comecar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 21V4M6 4.5h11.5L15 8.500l2.5 4H6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Começar</span></button><button data-v="dados"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM4.5 20.5c.8-3.7 3.8-5.5 7.5-5.5s6.700 1.8 7.5 5.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Meus dados</span></button>
+</nav>
+<main id="painel"><button id="puxador" aria-label="Aumentar ou diminuir o painel"><i></i></button><div id="corpo" tabindex="-1"></div></main>
+<button id="dobrar" aria-label="Recolher painel" aria-expanded="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 5.5 8 12l6.5 6.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+<div id="soltos"><button id="abrir">Ver lista</button><button id="local" aria-label="Mostrar onde estou"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8ZM12 2.5V6M12 18v3.5M2.5 12H6M18 12h3.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button></div>
 <div id="aviso" role="alert" hidden></div>
 <script src="vendor/leaflet.js"></script><script type="module" src="app.js"></script>
 </body></html>
