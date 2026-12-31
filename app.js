@@ -1,5 +1,6 @@
 import { PONTOS, FONTES, COMECAR, PET_PADRAO, PESQUISA } from './dados.js';
 import { GEO, DIVISAS, TOM2 } from './geo.js';
+import { FOTOS } from './fotos.js';
 import * as nuvem from './nuvem.js';
 import * as clima from './clima.js';
 const $ = s => document.querySelector(s), corpo = $('#corpo'), porId = Object.fromEntries(PONTOS.map(p => [p.id, p]));
@@ -12,9 +13,9 @@ const NOTAS = {
   paisagem: ['Paisagem', ['Sem graça', 'Simples', 'Bonita', 'Linda', 'Incrível']],
   mar: ['Mar', ['Perigoso', 'Forte', 'Agitado', 'Tranquilo', 'Muito calmo']],
   lotacao: ['Lotação', ['Lotada', 'Cheia', 'Meio cheia', 'Com espaço', 'Quase vazia']],
-  custo: ['Custo-benefício', ['Não vale', 'Saiu caro', 'Justo', 'Compensou', 'Valeu cada real']],
+  custo: ['Custo-benefício', ['Não vale', 'Saiu caro', 'Justo', 'Compensou', 'Valeu muito']],
 };
-const MOVIMENTO = ['Movimento', ['Fila na trilha', 'Muita gente', 'Alguns grupos', 'Pouca gente', 'Quase ninguém']];
+const MOVIMENTO = ['Movimento', ['Com fila', 'Muita gente', 'Alguma gente', 'Pouca gente', 'Quase vazia']];
 const textoNota = (p, k) => k === 'lotacao' && p.tipo === 'trilha' ? MOVIMENTO : NOTAS[k];
 const criterios = p => p.tipo === 'praia' ? ['acesso', 'paisagem', 'mar', 'lotacao', 'custo'] : ['acesso', 'percurso', 'paisagem', 'lotacao', 'custo'];
 const notaDe = (id, k) => { const v = est.meus[id]?.notas?.[k]; return v >= 1 && v <= 5 ? v : 0; };
@@ -160,7 +161,7 @@ const comFicha = PONTOS.filter(p => !p.osm), buscarGrade = () => clima.grade(PON
 const notasDoDia = (g, tipo, i) => comFicha.filter(p => p.tipo === tipo && !escondido(p) && (!est.regiao || p.regiao === est.regiao)).map(p => [p, clima.avaliar(p, g.por[p.id], clima.diaLocal(i), est.plano)]).filter(x => x[1]).sort((x, y) => y[1].nota - x[1].nota || x[0].nome.localeCompare(y[0].nome));
 const semana = (g, tipo) => DIAS.map(i => { const l = notasDoDia(g, tipo, i).slice(0, 5), n = l.length ? l.reduce((s, x) => s + x[1].nota, 0) / l.length : 0; return { ...resumoDia(g.por['t-pocao'], i, clima.nivelDe(n)), n }; }).filter(x => x.max != null);
 const frase = a => Object.entries(a.partes).sort(([x], [y]) => (x === 'ceu') - (y === 'ceu')).map(([k, x]) => k === 'ceu' ? maiuscula(x.texto) : `${{ areia: 'areia', mar: 'mar', chao: 'chão', calor: 'clima' }[k]} ${x.texto}`).map(maiuscula).join('. ').replace('Mar água', 'Água').replace('Mar lagoa', 'Lagoa').replace('Mar sem dado', 'Sem dado') + '.';
-const planos = () => `<div class="linha seg" role="group" aria-label="O que você quer fazer">${Object.entries(clima.PLANOS).map(([k, t]) => `<button data-plano="${k}" aria-pressed="${est.plano === k}">${t}</button>`).join('')}</div>`;
+const planos = cores => `<div class="linha seg${cores ? ' comCor' : ''}" role="group" aria-label="O que você quer fazer">${Object.entries(clima.PLANOS).map(([k, t]) => `<button data-plano="${k}" aria-pressed="${est.plano === k}"${cores ? ` aria-label="${t}: ${SINAL[cores[k]]}"` : ''}>${cores ? `<i class="${cores[k]}"></i>` : ''}${t}</button>`).join('')}</div>`;
 async function melhores(quieto) {
   const praia = est.tipoM === 'praia', tipo = (v, t) => `<button data-m="${v}" aria-pressed="${est.tipoM === v}">${t}</button>`;
   const topo = f => `<h2>Melhores para ${nomeDia(est.dia)}</h2><div class="linha seg">${tipo('praia', 'Praias') + tipo('trilha', 'Trilhas')}</div>${f}${praia ? planos() : ''}`;
@@ -191,7 +192,7 @@ function diario() {
 function dados() {
     corpo.innerHTML = '<h2>Meus dados</h2>' + (!nuvem.configurada ? '<div class="alerta">A nuvem ainda não foi configurada, então nada é salvo.</div>' : !est.user ? '<p>Entre com sua conta Google para salvar e ver suas marcações em qualquer aparelho.</p><button class="cheio" data-entrar>Entrar com Google</button>' :
     `<p class="leve">${esc(est.user.email ?? est.user.nome)}. <span id="sinc">${est.pendente ? 'Salvando...' : 'Tudo salvo na nuvem.'}</span></p>${diario()}<h3>Backup</h3><div class="linha"><button data-exportar>Exportar arquivo</button><button data-importar>Importar arquivo</button></div><input type="file" id="arq" accept="application/json,.json" hidden><p class="leve">Importar substitui os lugares que estiverem no arquivo e mantém os outros.</p><h3>Apagar tudo</h3>${est.zerar ? '<div class="alerta"><p>Isso apaga marcações, notas, comentários e roteiros em todos os aparelhos. Não dá para desfazer.</p><div class="linha"><button class="perigo" data-zerar-sim>Apagar mesmo</button><button data-zerar-nao>Cancelar</button></div></div>' : '<button class="perigo" data-zerar>Apagar todas as minhas anotações</button>'}<h3>Conta</h3><p class="leve">Cada pessoa vê só as próprias marcações. O administrador do site consegue ver, no painel do Firebase, os e-mails de quem entrou e o que foi salvo.</p><button data-sair>Sair</button>`) +
-    `<h3>Sobre as informações</h3><p class="leve">Fichas pesquisadas em ${PESQUISA}. Contornos e traçados: © colaboradores do OpenStreetMap, licença ODbL. São colaborativos e podem ter erro: não use como única orientação em trilha.</p>`;
+    `<h3>Sobre as informações</h3><p class="leve">Fichas pesquisadas em ${PESQUISA}. Contornos e traçados: © colaboradores do OpenStreetMap, licença ODbL. São colaborativos e podem ter erro: não use como única orientação em trilha. Fotos: Wikimedia Commons, com autor e licença em cada uma.</p>`;
 }
 
 // Ficha
@@ -212,7 +213,7 @@ function ficha(p) {
   const nums = praia ? '' : `<div class="nums">${[[dist(p)?.replace(/ \(.*| Outra.*/g, ''), p.dist ? 'distância' : 'medida no mapa, só ida'], [p.dur?.replace('Cerca de ', '~'), 'duração'], [p.dif, 'dificuldade'], [p.desn?.replace('Cerca de ', '~').replace(/,.*/, ''), 'desnível']].filter(x => x[0]).map(([a, b]) => `<div><b>${esc(a)}</b><span>${b}</span></div>`).join('')}</div>`;
   const ini = !praia && g ? g.c[0][0] : null, alvo = ini ? ini.join(',') : encodeURIComponent((p.inicio ?? p.nome) + ', Florianópolis, SC'), c = centro(p);
   (tres() ? $('#detalhe') : corpo).innerHTML = `<div class="cab"><button data-fechar aria-label="Voltar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.500 5.500 8 12l6.500 6.500" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round"/></svg></button><div><h2 id="nome">${esc(p.nome)}</h2><p class="leve">${praia ? 'Praia' : 'Trilha'} · ${p.regiao}</p></div></div>
-  ${p.fechada ? `<div class="alerta"><b>Trilha fechada.</b> ${esc(p.fechada)}</div>` : ''}${p.osm ? `<div class="nota-osm">${praia ? 'Existe no OpenStreetMap, mas ainda não tem ficha pesquisada.' : '<b>Confirme antes de ir.</b> Este traçado vem do OpenStreetMap. Não verifiquei se a trilha está aberta, sinalizada ou permitida.'}</div>` : ''}${p.extra ? `<p>${esc(p.extra)}</p>` : ''}
+  ${galeria(p)}${p.fechada ? `<div class="alerta"><b>Trilha fechada.</b> ${esc(p.fechada)}</div>` : ''}${p.osm ? `<div class="nota-osm">${praia ? 'Existe no OpenStreetMap, mas ainda não tem ficha pesquisada.' : '<b>Confirme antes de ir.</b> Este traçado vem do OpenStreetMap. Não verifiquei se a trilha está aberta, sinalizada ou permitida.'}</div>` : ''}${p.extra ? `<p>${esc(p.extra)}</p>` : ''}
   <div class="linha" id="bStatus"></div>${nums}<div class="carta" id="prev"></div>${cuidados(p)}
   ${!praia && g ? `<div class="carta"><h3 style="margin-top:0">O caminho</h3><div class="linha"><button data-ponta="0">Ver ${nomesPontas(g)[0].toLowerCase()}</button><button data-ponta="1">Ver ${nomesPontas(g)[1].toLowerCase()}</button><button data-ponta="2">Ver tudo</button></div>${p.fechada ? '' : '<button class="cheio largo" data-acompanhar>Acompanhar na trilha</button>'}<div id="alt"></div><p class="leve">Traçado de ${num(g.km, 2)} km, só ida, medido no OpenStreetMap.${g.s === 0 ? ' O sentido não é informado na fonte.' : ''}</p></div>` : ''}
   <div class="linha"><a class="rota" target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=${alvo}">${praia ? 'Rota até a praia' : ini ? (g.s === 0 ? 'Rota até a ponta A' : 'Rota até o início') : 'Rota no Google Maps'}</a>${g ? `<a class="rota" style="background:none;color:inherit;border:1px solid var(--linha)" target="_blank" rel="noopener" href="https://www.google.com/maps/@${c.join(',')},1200m/data=!3m1!1e3">Ver satélite</a>` : ''}<button data-comparar>Comparar</button><button data-compartilhar>${praia ? 'Compartilhar' : 'Avisar alguém que vou'}</button></div>
@@ -222,6 +223,20 @@ function ficha(p) {
   <h3>Fontes</h3><ul class="fontes">${[...new Set([...p.f, ...(g ? ['OSM'] : [])])].map(x => `<li><a href="${FONTES[x][1]}" target="_blank" rel="noopener">${esc(FONTES[x][0])}</a></li>`).join('')}</ul>`;
   botoes(); pintarNotas(); pintarComentarios(); previsao(p); if (!praia && g) perfil(p);
 }
+// Fotos: miniatura na ficha, inteira ao tocar. Crédito sempre visível, como as licenças pedem
+const LICENCA = { cc0: ['CC0', 'https://creativecommons.org/publicdomain/zero/1.0/deed.pt-br'], pd: ['domínio público', ''] };
+const licenca = c => LICENCA[c] ?? ['CC ' + c.toUpperCase().replace('/', ' '), `https://creativecommons.org/licenses/${c}/deed.pt-br`];
+const fotoUrl = ([arq, , , inteira], w) => inteira ? `https://upload.wikimedia.org/wikipedia/commons/${arq}` : `https://thumb.wikimedia.org/wikipedia/commons/thumb/${arq}/${w}px-${arq.slice(5)}`;
+const credito = f => { const [n, u] = licenca(f[2]); return `Foto: <a href="https://commons.wikimedia.org/wiki/File:${esc(f[0].slice(5))}" target="_blank" rel="noopener">${esc(f[1])}</a>, ${u ? `<a href="${u}" target="_blank" rel="noopener">${n}</a>` : n}`; };
+const SETA = d => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d < 0 ? 'M14.500 5.500 8 12l6.500 6.500' : 'M9.500 5.500 16 12l-6.500 6.500'}" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+const galeria = p => { const l = FOTOS[p.id]; return l ? `<section class="galeria" aria-label="Fotos"><div class="fotos${l.length === 1 ? ' uma' : ''}" tabindex="-1">${l.map((f, i) => `<figure><button data-foto="${i}" aria-label="Ampliar foto ${i + 1} de ${l.length}"><img src="${fotoUrl(f, 500)}" srcset="${f[3] ? '' : `${fotoUrl(f, 500)} 500w, ${fotoUrl(f, 960)} 960w`}" sizes="440px" alt="${esc(p.nome)}, foto ${i + 1}" decoding="async"></button><figcaption>${credito(f)}</figcaption></figure>`).join('')}</div>${l.length > 1 ? `<button class="seta ant" data-rolar="-1" aria-label="Foto anterior">${SETA(-1)}</button><button class="seta prox" data-rolar="1" aria-label="Próxima foto">${SETA(1)}</button>` : ''}</section>` : ''; };
+function ampliar(id, i) {
+  const l = FOTOS[id], t = $('#tela'), n = (i + l.length) % l.length, f = l[n]; t.dataset.id = id; t.dataset.i = n;
+  t.innerHTML = `<img src="${fotoUrl(f, 960)}" alt="${esc(porId[id].nome)}, foto ${n + 1}"><p>${esc(porId[id].nome)}. ${credito(f)}</p><button class="fecha" data-fecha-tela aria-label="Fechar foto"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" stroke="currentColor" stroke-width="2.200" stroke-linecap="round"/></svg></button>${l.length > 1 ? `<button class="seta ant" data-vira="-1" aria-label="Foto anterior">${SETA(-1)}</button><button class="seta prox" data-vira="1" aria-label="Próxima foto">${SETA(1)}</button>` : ''}`;
+  if (!t.open) t.showModal();
+}
+// Foto que não carregar (sem internet, por exemplo) some, em vez de deixar um buraco
+document.addEventListener('error', e => { const f = e.target.closest?.('.fotos figure'); if (!f) return; const g = f.closest('.galeria'), resto = g.querySelectorAll('figure').length - 1; f.remove(); if (!resto) g.remove(); else if (resto === 1) { g.querySelector('.fotos').classList.add('uma'); g.querySelectorAll('.seta').forEach(b => b.remove()); } }, true);
 const cuidados = p => p.tipo === 'trilha' ? `<details class="cuidado"><summary>Antes de sair para a trilha</summary><ul><li>Avise alguém para onde vai e a que horas volta. O botão "Avisar alguém que vou" já monta a mensagem.</li><li>Planeje voltar bem antes do pôr do sol e desista se vier trovoada ou chuva forte.</li><li>Abra a ficha ainda com internet: o traçado fica salvo no aparelho. O mapa de fundo só aparece onde você já navegou.</li><li>Emergência: Bombeiros, <a href="tel:193">193</a>.</li></ul></details>`
   : /^lagoa-(conceicao|peri)/.test(p.id) ? '' : `<details class="cuidado"><summary>Antes de entrar no mar</summary><ul class="bandeiras"><li><i style="background:#2f8f4e"></i><b>Verde</b> risco baixo</li><li><i style="background:#e6b422"></i><b>Amarela</b> risco médio</li><li><i style="background:#c8372d"></i><b>Vermelha</b> risco alto, não entre</li><li><i style="background:#9a7bc8"></i><b>Lilás</b> tem água-viva</li><li><i style="background:#222"></i><b>Preta</b> posto sem guarda-vidas</li></ul><p><b>Corrente puxou?</b> Fique calmo, não nade contra ela. Nade paralelo à praia, flutue se cansar e acene pedindo ajuda.</p><p>O app CBMSC Cidadão mostra os postos e a bandeira de cada praia. Emergência: <a href="tel:193">193</a>.</p><p class="leve">Fonte: Corpo de Bombeiros de SC, via <a href="https://www.nsctotal.com.br/?p=7062583" target="_blank" rel="noopener">NSC Total</a> e <a href="https://www.nsctotal.com.br/?p=7010432" target="_blank" rel="noopener">orientações para o verão</a>.</p></details>`;
 async function compartilhar(p) {
@@ -300,10 +315,9 @@ function pintarPrevisao(p) {
   const d = est.previsao, dia = clima.diaLocal(est.dia), hs = clima.horas(d, dia), praia = p.tipo === 'praia', nota = (i, pl = est.plano) => clima.avaliar(p, d, clima.diaLocal(i), pl), a = nota(est.dia), j = clima.janela(p, hs, est.dia === 0), rolou = $('#prev .dias')?.scrollLeft ?? 0;
   const l = DIAS.map(i => { const v = nota(i); return { ...resumoDia(d, i, v?.sinal), n: v?.nota ?? 0 }; }).filter(x => x.max != null), top = l.reduce((x, y) => y.n > x.n + 3 ? y : x), acabou = est.dia === 0 && clima.horaAgora() >= 18;
   const por = d.sol?.sunset?.find(s => s.startsWith(dia))?.slice(11, 16), extra = { ceu: `chuva até ${num(a?.prob)}%${a?.uv >= 8 ? ', sol muito forte, use protetor' : ''}`, areia: `sensação de ${num(a?.sens)}°, vento de ${num(a?.vento)} km/h`, mar: [a?.onda != null && p.exposta ? `ondas de até ${num(a.onda, 1)} m` : '', a?.agua != null ? `água a ${num(a.agua)}°` : ''].filter(Boolean).join(', '), calor: `sensação de até ${num(a?.sens)}°` };
-  const veredito = p.fechada ? '<p class="veredito"><b class="sinal evite">Fechada</b></p>' : a && !acabou ? `<p class="veredito">${sinal(a.sinal)}<span>${praia ? FEITO[est.plano] : 'para fazer a trilha'}</span></p>
+  const veredito = p.fechada ? '<p class="veredito"><b class="sinal evite">Fechada</b></p>' : a && !acabou ? `${praia ? planos(Object.fromEntries(Object.keys(clima.PLANOS).map(k => [k, nota(est.dia, k).sinal]))) : ''}<p class="veredito">${sinal(a.sinal)}<span>${praia ? FEITO[est.plano] : 'para fazer a trilha'}</span></p>
     <p class="janela">${j ? (j[0] <= 8 && j[1] >= 18 ? 'O tempo fica parecido o dia todo.' : `Melhor horário: ${j[0]}h às ${j[1]}h`) : est.dia === 0 && clima.horaAgora() >= 16 ? 'O dia já está acabando.' : 'Sem um horário bom neste dia.'}</p>
-    <div class="partes">${Object.entries(a.partes).map(([k, x]) => `<div><i class="${x.sinal}"></i><b>${{ ceu: 'Céu', areia: 'Areia', mar: 'Mar', chao: 'Chão', calor: 'Clima' }[k]}</b><span>${maiuscula(x.texto)}${extra[k] ? `<small>${maiuscula(extra[k])}</small>` : ''}</span></div>`).join('')}</div>
-    ${praia ? `<div class="outrosPlanos">${Object.keys(clima.PLANOS).filter(k => k !== est.plano).map(k => `<button data-plano="${k}">${clima.PLANOS[k]}${sinal(nota(est.dia, k).sinal)}</button>`).join('')}</div>` : ''}` : '<p class="janela">O dia já acabou. Escolha outro dia.</p>';
+    <div class="partes">${Object.entries(a.partes).map(([k, x]) => `<div><i class="${x.sinal}"></i><b>${{ ceu: 'Céu', areia: 'Areia', mar: 'Mar', chao: 'Chão', calor: 'Clima' }[k]}</b><span>${maiuscula(x.texto)}${extra[k] ? `<small>${maiuscula(extra[k])}</small>` : ''}</span></div>`).join('')}</div>` : '<p class="janela">O dia já acabou. Escolha outro dia.</p>';
   $('#prev').innerHTML = `${faixa(l, 'diap')}${veredito}${!p.fechada && top && top.i !== est.dia && top.n - (acabou ? 0 : a?.nota ?? 0) >= 8 ? `<button class="dica" data-diap="${top.i}"><b>Melhor dia aqui: ${nomeDia(top.i)}</b><span>Ver esse dia</span></button>` : ''}
   ${p.fechada ? '' : `<button class="largo" data-adicionar>${noRoteiro(p.id) ? 'Já está no roteiro de' : 'Adicionar ao roteiro de'} ${nomeDia(est.dia)}</button>`}
   <h4>Hora a hora</h4><div class="agora" id="agora" aria-live="polite"></div><svg class="graf" id="graf" viewBox="0 0 320 128" role="img" aria-label="Temperatura e chance de chuva hora a hora"></svg><label class="leve" for="hora">Arraste para ver cada horário. Linha cheia: temperatura. Pontilhada: sensação.</label><input type="range" id="hora" min="0" max="23" step="1" value="${est.hora}">
@@ -558,7 +572,7 @@ async function entrar() {
   try { await nuvem.entrar(); } catch (e) { if (!/popup-closed|cancelled/.test(e.code ?? '')) avisar(/unauthorized-domain/.test(e.code) ? 'Este endereço não está nos domínios autorizados do Firebase.' : /popup-blocked/.test(e.code) ? 'O navegador bloqueou a janela de login. Libere pop-ups e tente de novo.' : 'O login não funcionou. Tente de novo.'); }
 }
 document.addEventListener('click', e => {
-  const b = e.target.closest('button'); if (!b) return; const d = b.dataset, id = est.aberta;
+  if (e.target.id === 'tela') return e.target.close(); const b = e.target.closest('button'); if (!b) return; const d = b.dataset, id = est.aberta;
   if (b.id !== 'mais' && est.mais && !b.closest('#chips')) { est.mais = false; chips(); }
   if (b.id === 'mais') { est.mais = !est.mais; chips(); }
   else if (d.v) { if (!id && !largo() && nivel && est.vista === d.v) return altura(0); if (id && !tres()) { guardarRascunho(); est.vista = d.v; fechar(); } else ver(d.v); if (nivel === 0) altura(1); if (d.v === 'melhores') enquadrar(tudo()); }
@@ -571,6 +585,8 @@ document.addEventListener('click', e => {
   else if (d.diap) { est.dia = +d.diap; if (est.dia && (est.hora < 6 || est.hora > 18)) est.hora = 10; repintar(); } else if ('atualizarFicha' in d) previsao(porId[id]);
   else if ('compartilhar' in d) compartilhar(porId[id]); else if ('comparar' in d) { guardarRascunho(); est.comp = { a: id }; comparar(); (tres() ? $('#detalhe') : corpo).scrollTop = 0; }
   else if ('voltarFicha' in d) { est.comp = null; est.previsao = null; ficha(porId[id]); (tres() ? $('#detalhe') : corpo).scrollTop = 0; }
+  else if (d.foto) ampliar(id, +d.foto); else if ('fechaTela' in d) $('#tela').close(); else if (d.vira) ampliar($('#tela').dataset.id, +$('#tela').dataset.i + +d.vira);
+  else if (d.rolar) { const r = b.parentElement.querySelector('.fotos'); r.scrollBy({ left: d.rolar * r.querySelector('figure').offsetWidth, behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth' }); }
   else if ('acompanhar' in d) acompanhar(porId[id]); else if ('terminar' in d) terminarTrilha(); else if ('fimTrilha' in d) fecharTrilha(d.fimTrilha === 'fui');
   else if ('adicionar' in d) adicionar(id); else if (d.rot) acaoRoteiro(d.rot, +d.n);
   else if (d.ponta) { const c = GEO[id].c[0]; if (d.ponta === '2') enquadrar(limites(id)); else enquadrar(L.latLng(d.ponta === '0' ? c[0] : c.at(-1)).toBounds(350)); if (!largo() && nivel === 2) altura(1); }
@@ -596,7 +612,7 @@ document.addEventListener('change', e => {
 });
 document.addEventListener('pointermove', e => { const g = e.target.closest?.('#graf'); if (!g || (e.pointerType === 'mouse' && !e.buttons)) return; const r = g.getBoundingClientRect(); est.hora = Math.max(0, Math.min(23, Math.round(((e.clientX - r.left) / r.width * 320 - 8) / 304 * 23))); $('#hora').value = est.hora; pintarHora(); });
 document.addEventListener('mouseover', e => { if (!e.target.closest?.('#corpo,#detalhe')) return; const b = e.target.closest('[data-abrir]'); realce(b?.dataset.abrir ?? null); });
-document.addEventListener('keydown', e => { if (e.key === 'Escape' && est.aberta) fechar(); });
+document.addEventListener('keydown', e => { if ($('#tela').open) { if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') ampliar($('#tela').dataset.id, +$('#tela').dataset.i + (e.key === 'ArrowRight' ? 1 : -1)); return; } if (e.key === 'Escape' && est.aberta) fechar(); });
 addEventListener('hashchange', () => mostrar(location.hash.slice(1) || null)); addEventListener('popstate', () => { if (!location.hash && est.aberta) mostrar(null); });
 altura(1); chips(); ver('explorar'); if (porId[location.hash.slice(1)]) mostrar(location.hash.slice(1)); else { inicio(); mapa.fitBounds(tudo(), folga()); }
 retomar(); let primeira = true;

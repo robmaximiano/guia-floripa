@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="pt-BR"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://www.gstatic.com/firebasejs/ https://apis.google.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://tile.openstreetmap.org https://*.gstatic.com https://www.google.com; connect-src 'self' https://api.open-meteo.com https://marine-api.open-meteo.com https://*.googleapis.com https://www.gstatic.com https://apis.google.com https://tile.openstreetmap.org; frame-src https://guia-floripa-9ce00.firebaseapp.com; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://www.gstatic.com/firebasejs/ https://apis.google.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://tile.openstreetmap.org https://*.gstatic.com https://www.google.com https://thumb.wikimedia.org https://upload.wikimedia.org; connect-src 'self' https://api.open-meteo.com https://marine-api.open-meteo.com https://*.googleapis.com https://www.gstatic.com https://apis.google.com https://tile.openstreetmap.org; frame-src https://guia-floripa-9ce00.firebaseapp.com; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
 <title>Guia Floripa: praias e trilhas</title>
 <meta name="description" content="Guia pessoal de praias e trilhas de Florianópolis, com mapa, previsão hora a hora e registro de visitas.">
 <meta name="theme-color" content="#faf8f3" media="(prefers-color-scheme:light)"><meta name="theme-color" content="#211f1c" media="(prefers-color-scheme:dark)">
@@ -21,6 +21,7 @@
 <button id="dobrar" aria-label="Recolher painel" aria-expanded="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 5.5 8 12l6.5 6.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
 <div id="soltos"><button id="abrir">Ver lista</button><button id="local" aria-label="Mostrar onde estou"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8ZM12 2.5V6M12 18v3.5M2.5 12H6M18 12h3.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button></div>
 <section id="guia" aria-live="polite" aria-label="Acompanhamento da trilha" hidden></section>
+<dialog id="tela" aria-label="Foto ampliada"></dialog>
 <div id="aviso" role="alert" hidden></div>
 <script src="vendor/leaflet.js"></script><script type="module" src="app.js"></script>
 </body></html>

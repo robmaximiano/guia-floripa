@@ -1,8 +1,8 @@
 // O site abre da cópia guardada, inteira e sempre da mesma versão. Versão nova só entra completa.
 // MUDE O NÚMERO DE V A CADA PUBLICAÇÃO, senão ninguém recebe a versão nova.
 // Offline: guarda o site, o Firebase, os pedaços do mapa já vistos e a última previsão.
-const V = 'guia-v8', EXTRAS = 'guia-extras-v2';
-const BASE = ['./', 'index.html', 'style.css', 'app.js', 'dados.js', 'geo.js', 'clima.js', 'nuvem.js', 'config.js', 'manifest.webmanifest', 'vendor/leaflet.js', 'vendor/leaflet.css', 'icones/icone-192.png'];
+const V = 'guia-v9', EXTRAS = 'guia-extras-v2';
+const BASE = ['./', 'index.html', 'style.css', 'app.js', 'dados.js', 'geo.js', 'fotos.js', 'clima.js', 'nuvem.js', 'config.js', 'manifest.webmanifest', 'vendor/leaflet.js', 'vendor/leaflet.css', 'icones/icone-192.png'];
 self.addEventListener('install', e => e.waitUntil(caches.open(V).then(c => c.addAll(BASE.map(u => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => x !== V && x !== EXTRAS).map(x => caches.delete(x)))).then(() => self.clients.claim())));
 const guarda = async (nome, chave, r) => { const c = await caches.open(nome); await c.put(chave, r); if (nome === EXTRAS) { const k = await c.keys(); if (k.length > 700) await Promise.all(k.slice(0, 100).map(x => c.delete(x))); } };
