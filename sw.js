@@ -1,5 +1,5 @@
 // Offline: guarda o site, o Firebase, os pedaços do mapa já vistos e a última previsão.
-const V = 'guia-v2', EXTRAS = 'guia-extras-v2';
+const V = 'guia-v3', EXTRAS = 'guia-extras-v2';
 const BASE = ['./', 'index.html', 'style.css', 'app.js', 'dados.js', 'geo.js', 'clima.js', 'nuvem.js', 'config.js', 'manifest.webmanifest', 'vendor/leaflet.js', 'vendor/leaflet.css', 'icones/icone-192.png'];
 self.addEventListener('install', e => e.waitUntil(caches.open(V).then(c => c.addAll(BASE)).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => x !== V && x !== EXTRAS).map(x => caches.delete(x)))).then(() => self.clients.claim())));

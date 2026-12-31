@@ -1,11 +1,12 @@
 import { PONTOS, FONTES, COMECAR, PET_PADRAO, PESQUISA } from './dados.js';
-import { GEO } from './geo.js';
+import { GEO, DIVISAS, TOM2 } from './geo.js';
 import * as nuvem from './nuvem.js';
 import * as clima from './clima.js';
 const $ = s => document.querySelector(s), corpo = $('#corpo'), porId = Object.fromEntries(PONTOS.map(p => [p.id, p]));
 const esc = t => String(t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const CRIT = [['paisagem', 'Paisagem'], ['mar', 'Mar'], ['lotacao', 'Lotação'], ['dificuldade', 'Dificuldade real'], ['custo', 'Custo-benefício']];
 const SINAL = { bom: 'Bom', atencao: 'Atenção', evite: 'Evite' }, STATUS = { quero: 'Quero ir', fui: 'Já fui' };
+const SELO = { fui: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12.500l4 4 8-9" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>', quero: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5l2.100 4.600 5 .6-3.700 3.400 1 4.900-4.400-2.500-4.400 2.500 1-4.900L4.900 10.200l5-.6Z" fill="currentColor"/></svg>' };
 const CENTRO = { Norte: [-27.45, -48.45], Centro: [-27.59, -48.52], Leste: [-27.58, -48.44], Sul: [-27.74, -48.52], Continente: [-27.6, -48.59] };
 const est = { vista: 'explorar', aberta: null, user: null, meus: {}, tipo: '', status: '', regiao: '', extras: false, dia: 0, hora: 10, diaM: 0, tipoM: 'praia', cores: null, zerar: false, previsao: null };
 const num = (x, c = 0) => x == null || !isFinite(x) ? 'sem dado' : x.toLocaleString('pt-BR', { maximumFractionDigits: c, minimumFractionDigits: c });
@@ -45,7 +46,7 @@ function visiveis() {
 }
 function estilo(p) {
   const f = formas[p.id], z = mapa.getZoom(), sel = est.aberta === p.id, h = passando === p.id, apaga = est.aberta && !sel && !h, s = est.meus[p.id]?.status;
-  const c = est.cores && !est.aberta ? cor(est.cores[p.id] ?? 'cinza') : cor(s || p.tipo), w = (GEO[p.id].eu ? 15 : p.tipo === 'praia' ? (z < 12 ? 6 : z < 14 ? 5 : 3) : z < 12 ? 2.5 : 4) + (sel ? 3 : h ? 2 : 0), op = apaga ? 0.35 : p.osm ? 0.75 : 1;
+  const c = est.cores && !est.aberta ? cor(est.cores[p.id] ?? 'cinza') : cor(s || (TOM2.includes(p.id) ? 'praia2' : p.tipo)), w = (GEO[p.id].eu ? 15 : p.tipo === 'praia' ? (z < 12 ? 6 : z < 14 ? 5 : 3) : z < 12 ? 2.5 : 4) + (sel ? 3 : h ? 2 : 0), op = apaga ? 0.35 : p.osm ? 0.75 : 1;
   f.base.setStyle({ color: cor('carta'), weight: w + (sel ? 6 : 3), opacity: op * 0.9, fill: false });
   f.topo.setStyle({ color: c, weight: w, opacity: op, fillColor: c, fillOpacity: p.tipo === 'praia' ? op * 0.45 : 0, dashArray: p.fechada ? '2 8' : p.tipo === 'trilha' && p.osm ? '6 7' : GEO[p.id].a && z >= 13 ? '12 9' : null });
   if (sel) { f.base.bringToFront(); f.topo.bringToFront(); f.toque.bringToFront(); }
@@ -57,12 +58,15 @@ function desenhar() {
   rotular();
 }
 function rotular() {
-  rotulos.clearLayers(); const z = mapa.getZoom(), b = mapa.getBounds(), postos = [], ordem = Object.fromEntries(COMECAR.map(([id], i) => [id, i])); if (z < 10.5) return;
+  rotulos.clearLayers(); const z = mapa.getZoom(), b = mapa.getBounds(), postos = [], ordem = Object.fromEntries(COMECAR.map(([id], i) => [id, i])), v = visiveis(), ids = new Set(v.map(p => p.id));
+  if (z >= 10.5) for (const [a, o, ang, x, y] of DIVISAS) if (ids.has(x) && ids.has(y)) L.marker([a, o], { interactive: false, keyboard: false, icon: L.divIcon({ className: 'divisa', html: `<i style="transform:rotate(${ang}deg);height:${z < 12 ? 14 : 24}px"></i>`, iconSize: [0, 0] }) }).addTo(rotulos);
+  for (const p of v) { const s = est.meus[p.id]?.status; if (s && GEO[p.id]) L.marker(meio(p.id), { keyboard: false, zIndexOffset: 500, title: `${p.nome}: ${STATUS[s]}`, icon: L.divIcon({ className: 'selo ' + s, html: SELO[s], iconSize: [24, 24] }) }).on('click', () => abrir(p.id)).addTo(rotulos); }
+  if (z < 10.5) return;
   const peso = p => (p.id === est.aberta ? -9 : 0) + (ordem[p.id] != null ? 0 : p.osm ? 4 : p.tipo === 'trilha' ? 2 : 1);
-  for (const p of visiveis().filter(p => GEO[p.id] && (p.tipo === 'praia' ? !p.osm || z >= 12.5 : z >= (p.osm ? 14 : 13)) && !(p.id === est.aberta && p.tipo === 'trilha' && !GEO[p.id].eu)).sort((a, c) => peso(a) - peso(c))) {
+  for (const p of v.filter(p => GEO[p.id] && (p.tipo === 'praia' ? !p.osm || z >= 12.5 : z >= (p.osm ? 14 : 13)) && !(p.id === est.aberta && p.tipo === 'trilha' && !GEO[p.id].eu)).sort((a, c) => peso(a) - peso(c))) {
     const m = meio(p.id); if (!b.contains(m)) continue; const q = mapa.latLngToContainerPoint(m), nome = p.nome.replace(/ \(.*/, '').replace(/^Praia (do|da|de|dos) /, ''), w = nome.length * 7.4 + 14, r = [q.x + 9, q.y - 9, q.x + 9 + w, q.y + 9];
     if (postos.some(o => r[0] < o[2] && r[2] > o[0] && r[1] < o[3] && r[3] > o[1])) continue; postos.push(r);
-    L.marker(m, { keyboard: false, icon: L.divIcon({ className: 'rot ' + p.tipo, html: esc(nome), iconAnchor: [-9, 8] }) }).on('click', () => abrir(p.id)).addTo(rotulos);
+    L.marker(m, { keyboard: false, icon: L.divIcon({ className: 'rot ' + p.tipo, html: esc(nome), iconAnchor: [est.meus[p.id]?.status ? -17 : -9, 8] }) }).on('click', () => abrir(p.id)).addTo(rotulos);
   }
 }
 mapa.on('zoomend', () => { for (const id in formas) if (mapa.hasLayer(formas[id].grupo)) estilo(porId[id]); }).on('moveend', () => { rotular(); if (est.vista === 'explorar' && !est.aberta) { clearTimeout(mapa._t); mapa._t = setTimeout(explorar, 150); } }).on('click', () => est.aberta && fechar());
@@ -98,9 +102,11 @@ function mini(p) {
 const dist = p => p.dist ?? (GEO[p.id]?.km ? `${num(GEO[p.id].km, GEO[p.id].km < 1 ? 2 : 1)} km` : null);
 const resumo = p => [p.regiao, p.fechada ? 'fechada' : p.tipo === 'trilha' ? [p.dif, dist(p), p.dur].filter(Boolean).join(', ') : p.mar ?? p.perfil?.join(', '), GEO[p.id] ? '' : 'sem local confirmado'].filter(Boolean).join(' · ');
 const item = (p, sub, fim) => `<button class="item" data-abrir="${p.id}">${mini(p)}<span><strong>${esc(p.nome)}</strong><small>${esc(sub ?? resumo(p))}</small></span>${fim ?? (est.meus[p.id]?.status ? `<b class="tag ${est.meus[p.id].status}">${STATUS[est.meus[p.id].status]}</b>` : '')}</button>`;
+const contar = () => ['quero', 'fui'].forEach(s => { const b = $(`[data-chip=status][data-val=${s}]`); if (b) b.innerHTML = rotStatus(s); });
+const rotStatus = s => { const n = Object.values(est.meus).filter(m => m.status === s).length; return `<span class="selo ${s}">${SELO[s]}</span>${STATUS[s]}${n ? ` ${n}` : ''}`; };
 function chips() {
   const b = (k, v, t) => `<button data-chip="${k}" data-val="${v}" aria-pressed="${String(est[k]) === v}">${t}</button>`;
-  $('#chips').innerHTML = b('tipo', 'praia', 'Praias') + b('tipo', 'trilha', 'Trilhas') + b('status', 'quero', 'Quero ir') + b('status', 'fui', 'Já fui') + b('extras', 'true', 'Mostrar mais lugares') + `<select id="fRegiao" aria-label="Região"><option value="">Toda a cidade</option>${Object.keys(CENTRO).map(r => `<option ${est.regiao === r ? 'selected' : ''}>${r}</option>`).join('')}</select>`;
+  $('#chips').innerHTML = b('tipo', 'praia', 'Praias') + b('tipo', 'trilha', 'Trilhas') + b('status', 'quero', rotStatus('quero')) + b('status', 'fui', rotStatus('fui')) + b('extras', 'true', 'Mostrar mais lugares') + `<select id="fRegiao" aria-label="Região"><option value="">Toda a cidade</option>${Object.keys(CENTRO).map(r => `<option ${est.regiao === r ? 'selected' : ''}>${r}</option>`).join('')}</select>`;
 }
 function explorar() {
   const v = visiveis(), b = mapa.getBounds(), dentro = v.filter(p => GEO[p.id] && b.intersects(limites(p.id))), fora = v.filter(p => GEO[p.id] && !dentro.includes(p)), sem = v.filter(p => !GEO[p.id]), y = corpo.scrollTop;
@@ -126,7 +132,7 @@ function comecar() {
 function dados() {
   const m = Object.values(est.meus), c = s => m.filter(x => x.status === s).length;
   corpo.innerHTML = '<h2>Meus dados</h2>' + (!nuvem.configurada ? '<div class="alerta">A nuvem ainda não foi configurada, então nada é salvo.</div>' : !est.user ? '<p>Entre com sua conta Google para salvar e ver suas marcações em qualquer aparelho.</p><button class="cheio" data-entrar>Entrar com Google</button>' :
-    `<p class="leve">${esc(est.user.email ?? est.user.nome)}. <span id="sinc">${est.pendente ? 'Salvando...' : 'Tudo salvo na nuvem.'}</span></p><div class="nums"><div><b>${c('fui')}</b><span>visitados</span></div><div><b>${c('quero')}</b><span>quero ir</span></div></div><h3>Backup</h3><div class="linha"><button data-exportar>Exportar arquivo</button><button data-importar>Importar arquivo</button></div><input type="file" id="arq" accept="application/json,.json" hidden><p class="leve">Importar substitui os lugares que estiverem no arquivo e mantém os outros.</p><h3>Apagar tudo</h3>${est.zerar ? '<div class="alerta"><p>Isso apaga marcações, notas e observações em todos os aparelhos. Não dá para desfazer.</p><div class="linha"><button class="perigo" data-zerar-sim>Apagar mesmo</button><button data-zerar-nao>Cancelar</button></div></div>' : '<button class="perigo" data-zerar>Resetar meus dados</button>'}<h3>Conta</h3><button data-sair>Sair</button>`) +
+    `<p class="leve">${esc(est.user.email ?? est.user.nome)}. <span id="sinc">${est.pendente ? 'Salvando...' : 'Tudo salvo na nuvem.'}</span></p><div class="nums"><div><b>${c('fui')}</b><span>visitados</span></div><div><b>${c('quero')}</b><span>quero ir</span></div></div><h3>Backup</h3><div class="linha"><button data-exportar>Exportar arquivo</button><button data-importar>Importar arquivo</button></div><input type="file" id="arq" accept="application/json,.json" hidden><p class="leve">Importar substitui os lugares que estiverem no arquivo e mantém os outros.</p><h3>Apagar tudo</h3>${est.zerar ? '<div class="alerta"><p>Isso apaga marcações, notas e observações em todos os aparelhos. Não dá para desfazer.</p><div class="linha"><button class="perigo" data-zerar-sim>Apagar mesmo</button><button data-zerar-nao>Cancelar</button></div></div>' : '<button class="perigo" data-zerar>Resetar meus dados</button>'}<h3>Conta</h3><p class="leve">Cada pessoa vê só as próprias marcações. O administrador do site consegue ver, no painel do Firebase, os e-mails de quem entrou e o que foi salvo.</p><button data-sair>Sair</button>`) +
     `<h3>Sobre as informações</h3><p class="leve">Fichas pesquisadas em ${PESQUISA}. Contornos e traçados: © colaboradores do OpenStreetMap, licença ODbL. São colaborativos e podem ter erro: não use como única orientação em trilha.</p>`;
 }
 
@@ -157,7 +163,7 @@ function ficha(p) {
   <h3>Fontes</h3><ul class="fontes">${[...new Set([...p.f, ...(g ? ['OSM'] : [])])].map(x => `<li><a href="${FONTES[x][1]}" target="_blank" rel="noopener">${esc(FONTES[x][0])}</a></li>`).join('')}</ul>`;
   botoes(); criterios(); previsao(p); if (!praia && g) perfil(p);
 }
-function botoes() { const s = est.meus[est.aberta]?.status, b = $('#bStatus'); if (b) b.innerHTML = ['quero', 'fui'].map(k => `<button data-status="${k}" aria-pressed="${s === k}">${STATUS[k]}</button>`).join(''); }
+function botoes() { const s = est.meus[est.aberta]?.status, b = $('#bStatus'); if (b) b.innerHTML = ['quero', 'fui'].map(k => `<button data-status="${k}" aria-pressed="${s === k}"><span class="selo ${k}">${SELO[k]}</span>${STATUS[k]}</button>`).join(''); }
 function criterios() { const n = est.meus[est.aberta]?.notas ?? {}, b = $('#crits'); if (b) b.innerHTML = CRIT.map(([k, r]) => `<div class="crit"><span>${r}</span><div role="group" aria-label="${r}">${[0, 1, 2, 3, 4, 5].map(v => `<button data-nota="${k}" data-val="${v}" aria-pressed="${n[k] === v}">${v}</button>`).join('')}</div></div>`).join(''); }
 async function perfil(p) {
   const el = $('#alt'), g = GEO[p.id]; try {
@@ -232,7 +238,7 @@ document.addEventListener('click', e => {
   else if (d.m) { est[d.m] = d.m === 'diaM' ? +d.val : d.val; melhores(); } else if ('atualizar' in d) melhores(true);
   else if (d.diap) { est.dia = +d.diap; if (est.dia && (est.hora < 6 || est.hora > 18)) est.hora = 10; pintarPrevisao(porId[id]); } else if ('atualizarFicha' in d) previsao(porId[id], true);
   else if (d.ponta) { const c = GEO[id].c[0]; if (d.ponta === '2') enquadrar(limites(id)); else enquadrar(L.latLng(d.ponta === '0' ? c[0] : c.at(-1)).toBounds(350)); if (!largo() && nivel === 2) altura(1); }
-  else if (d.status) { const s = est.meus[id]?.status === d.status ? '' : d.status, c = { status: s }; if (s === 'fui' && !est.meus[id]?.data) c.data = clima.diaLocal(); if (salvar(id, c)) { if (c.data) $('#mData').value = c.data; botoes(); desenhar(); } }
+  else if (d.status) { const s = est.meus[id]?.status === d.status ? '' : d.status, c = { status: s }; if (s === 'fui' && !est.meus[id]?.data) c.data = clima.diaLocal(); if (salvar(id, c)) { if (c.data) $('#mData').value = c.data; botoes(); desenhar(); contar(); } }
   else if (d.nota) { const v = est.meus[id]?.notas?.[d.nota] === +d.val ? null : +d.val; if (salvar(id, { notas: { [d.nota]: v } })) criterios(); }
   else if (b.id === 'conta') est.user ? (id ? (est.vista = 'dados', fechar()) : ver('dados')) : entrar(); else if ('entrar' in d) entrar(); else if ('sair' in d) nuvem.sair();
   else if ('exportar' in d) exportar(); else if ('importar' in d) $('#arq').click();
@@ -258,7 +264,7 @@ let primeira = true;
 nuvem.iniciar({
   aoUsuario: u => { est.user = u; primeira = true; $('#conta').textContent = u ? u.nome.split(' ')[0] : 'Entrar'; if (est.vista === 'dados' && !est.aberta) dados(); },
   aoDados: (d, pendente) => {
-    est.meus = d; est.pendente = pendente; desenhar();
+    est.meus = d; est.pendente = pendente; desenhar(); contar();
     if (est.aberta) { if (primeira && est.user && !obsId) { const y = corpo.scrollTop; const m = d[est.aberta] ?? {}; $('#mData').value = m.data ?? ''; $('#mObs').value = m.obs ?? ''; corpo.scrollTop = y; } botoes(); criterios(); }
     else if (est.vista === 'dados') dados(); else if (est.vista === 'explorar') explorar(); primeira = false;
   },
